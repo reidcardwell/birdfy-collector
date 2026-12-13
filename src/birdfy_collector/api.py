@@ -14,6 +14,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from urllib.parse import quote, urlsplit
 
 import aiohttp
@@ -53,6 +54,64 @@ class BirdfyAuthError(BirdfyError):
 
 class BirdfyReplyError(BirdfyError):
     """Birdfy answered with something this client does not recognize."""
+
+
+class StatusError(BirdfyError):
+    """The feeder status could not be read."""
+
+
+class StatusNotAllowed(StatusError):
+    """Birdfy or AWS refused the read (401 or 403), as for an account the feeder is shared with."""
+
+
+class StatusUnavailable(StatusError):
+    """The read failed for any other reason."""
+
+
+class StatusUnsupported(StatusError):
+    """The feeder's model reports its status another way, which is not supported."""
+
+
+@dataclass(frozen=True)
+class FeederStatus:
+    """Each field is None when the reply lacks it, never 0 or False in its place."""
+
+    battery: int | None  # percent
+    charging: bool | None
+    wifi_signal: int | None  # dBm
+    connected: bool | None
+
+    @classmethod
+    def from_shadow(cls, shadow) -> "FeederStatus":
+        state = shadow.get("state") if isinstance(shadow, dict) else None
+        reported = state.get("reported") if isinstance(state, dict) else None
+        if not isinstance(reported, dict):
+            raise StatusUnavailable("The shadow has no state.reported")
+
+        def sub(key):
+            return reported[key] if isinstance(reported.get(key), dict) else {}
+
+        def num(value):
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+            return value if ok else None
+
+        def flag(value):
+            return value if isinstance(value, bool) else None
+
+        battery, net = sub("battery"), sub("netStatus")
+        current, full = num(battery.get("capCur")), num(battery.get("capMax"))
+        level = num(battery.get("level"))
+        if current is not None and full:
+            percent = round(current / full * 100)
+        else:
+            percent = None if level is None else round(level)
+        wifi = num(net.get("wifiSignalStrength"))
+        return cls(
+            battery=None if percent is None else max(0, min(100, percent)),
+            charging=flag(battery.get("charging")),
+            wifi_signal=None if wifi is None else int(wifi),
+            connected=flag(reported.get("connected")),
+        )
 
 
 @dataclass(frozen=True)
@@ -114,6 +173,48 @@ def _unwrap(data):
 
 def _fields(data) -> str:
     return ", ".join(sorted(map(str, data))[:30]) if isinstance(data, dict) else type(data).__name__
+
+
+_AWS_HOST = re.compile(r"(?:[a-z0-9-]+\.)+amazonaws\.com")
+IOT_SERVICE = "iotdata"
+STS_MARGIN = 300  # seconds before the keys expire
+
+
+def _aws_host(value) -> str | None:
+    """A bare host under amazonaws.com, or None."""
+    try:
+        parts = urlsplit(f"https://{value}")
+        host = parts.hostname or ""
+        ok = parts.netloc == host and parts.path == "" and not parts.query
+    except (ValueError, AttributeError):
+        return None
+    return host if ok and _AWS_HOST.fullmatch(host) else None
+
+
+def _sigv4_headers(netloc, path, region, keys, now=None) -> dict[str, str]:
+    """AWS Signature V4 for a body-less GET to AWS IoT data."""
+    now = now or datetime.now(UTC)
+    amz_date, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
+    signed = "host;x-amz-date;x-amz-security-token"
+    canonical = "\n".join([
+        "GET", path, "",
+        f"host:{netloc}\nx-amz-date:{amz_date}\nx-amz-security-token:{keys['sessionToken']}\n",
+        signed, hashlib.sha256(b"").hexdigest(),
+    ])
+    scope = f"{day}/{region}/{IOT_SERVICE}/aws4_request"
+    to_sign = "\n".join(
+        ["AWS4-HMAC-SHA256", amz_date, scope, hashlib.sha256(canonical.encode()).hexdigest()]
+    )
+    key = ("AWS4" + keys["secretAccessKey"]).encode()
+    for msg in (day, region, IOT_SERVICE, "aws4_request"):
+        key = hmac.new(key, msg.encode(), hashlib.sha256).digest()
+    sig = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
+    return {
+        "x-amz-date": amz_date,
+        "x-amz-security-token": keys["sessionToken"],
+        "Authorization": f"AWS4-HMAC-SHA256 Credential={keys['accessKeyId']}/{scope}, "
+        f"SignedHeaders={signed}, Signature={sig}",
+    }
 
 
 def _picture_keys(value) -> list[str]:
@@ -188,6 +289,7 @@ class BirdfyApi:
         self._endpoints = endpoints
         self._relogged = False
         self._fallback = False
+        self._aws_keys: dict[str, tuple[dict[str, str], float]] = {}
         redact.register(password_hash)
         redact.register(session_store.token)
         redact.register(session_store.user_id)
@@ -441,3 +543,71 @@ class BirdfyApi:
                 return b"".join(chunks)
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise BirdfyError(f"Photo download failed: {type(err).__name__}") from None
+
+    # --- feeder status, from the feeder's AWS IoT shadow ---
+
+    async def _sts_keys(self, group_id: str) -> dict[str, str]:
+        cached = self._aws_keys.get(group_id)
+        if cached and cached[1] - STS_MARGIN > time.time():
+            return cached[0]
+        try:
+            status, body = await self._transport(
+                "GET", "local", "/v1/sts/client", self._auth_headers,
+                {"type": 1, "area": "global", "groupId": group_id},
+            )
+        except BirdfyError as err:
+            raise StatusUnavailable(str(err)) from None
+        if status in (401, 403):
+            raise StatusNotAllowed(f"HTTP {status} from Birdfy for the AWS keys")
+        if status != 200:
+            raise StatusUnavailable(f"HTTP {status} from Birdfy for the AWS keys")
+        try:
+            data = self._reply(body, "sts")
+        except BirdfyReplyError as err:
+            raise StatusUnavailable(str(err)) from None
+        keys = {k: data.get(k) for k in ("accessKeyId", "secretAccessKey", "sessionToken")}
+        if not all(isinstance(v, str) and v for v in keys.values()):
+            raise StatusUnavailable(f"sts: no AWS keys; fields: {_fields(data)}")
+        for value in keys.values():
+            redact.register(value)
+        life = data.get("expireTime")
+        life = float(life) if isinstance(life, (int, float)) and life > 0 else 3600.0
+        if life > 10**9:  # an absolute time rather than a lifetime
+            life = (life / 1000 if life > 10**12 else life) - time.time()
+        self._aws_keys[group_id] = (keys, time.time() + life)
+        return keys
+
+    async def feeder_status(self, feeder: Feeder) -> FeederStatus:
+        """Battery, charging, Wi-Fi and connection. Never logs in: an account the feeder is
+        only shared with is refused every time, and each login sends an email."""
+        if feeder.is_vicohome:
+            raise StatusUnsupported("This model reports its status through VicoHome")
+        host = _aws_host(feeder.iot_endpoint)
+        if not (feeder.on_iot and feeder.group_id and host):
+            raise StatusUnavailable("The device list gives no usable AWS IoT endpoint")
+        if not _REGION.fullmatch(feeder.iot_region):
+            raise StatusUnavailable("The device list gives an unusable AWS region")
+        if self._store.token is None:
+            raise StatusUnavailable("No Birdfy session to read the status with")
+        keys = await self._sts_keys(feeder.group_id)
+        netloc = host if self._endpoints.port is None else f"{host}:{self._endpoints.port}"
+        path = f"/things/{quote(feeder.serial, safe='')}/shadow"
+        headers = _sigv4_headers(netloc, path, feeder.iot_region, keys)
+        try:
+            async with self._http.get(
+                f"{self._endpoints.scheme}://{netloc}{path}",
+                headers=headers, timeout=API_TIMEOUT, allow_redirects=False,
+            ) as resp:
+                status, body = resp.status, await resp.read()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise StatusUnavailable(f"Status request failed: {type(err).__name__}") from None
+        if status in (401, 403):
+            self._aws_keys.pop(feeder.group_id, None)
+            raise StatusNotAllowed(f"HTTP {status} from AWS IoT")
+        if status != 200:
+            raise StatusUnavailable(f"HTTP {status} from AWS IoT")
+        try:
+            shadow = json.loads(body)
+        except ValueError:
+            raise StatusUnavailable("The shadow reply is not JSON") from None
+        return FeederStatus.from_shadow(shadow)
