@@ -175,7 +175,8 @@ async def _read_pages(db, api, feeder, pid, clock) -> list[str]:
                         store.store_event(db, serial, raw)
                         oldest = ts if oldest is None else min(oldest, ts)
                 if cutoff is not None and oldest is not None and oldest <= cutoff:
-                    _mark_read(db, serial, started)
+                    if not unusable:
+                        _mark_read(db, serial, started)
                     return _unusable(pid, unusable)
     except BirdfyError as err:
         return [f"feeder {pid}: events not fully read: {err}", *_unusable(pid, unusable)]
