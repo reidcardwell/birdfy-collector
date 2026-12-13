@@ -60,6 +60,13 @@ async def test_unreadable_events_are_a_warning_not_an_error(grid):
     assert "1 event from Birdfy could not be read" in page and "Last error" not in page
 
 
+async def test_the_settings_panel_opens_by_itself_only_for_a_problem(grid):
+    add_visit(grid.svc, "a1", T0)
+    assert '<details class="panels">' in await grid.get()
+    grid.svc.db.execute("INSERT INTO run (job, started, finished, error) VALUES ('collect', 1, 2, 'x')")
+    assert '<details class="panels" open>' in await grid.get()
+
+
 def species_select(page):
     """The species filter only; the correction forms have their own list of names."""
     return re.search(r'<select name="species">.*?</select>', page, re.DOTALL).group(0)

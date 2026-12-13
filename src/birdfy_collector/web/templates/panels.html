@@ -1,4 +1,4 @@
-<details class="panels" open>
+<details class="panels"{% if error or settings.stop %} open{% endif %}>
   <summary>Feeders and settings</summary>
   {% for p in feeder_panels %}
   <section class="panel feeder">
