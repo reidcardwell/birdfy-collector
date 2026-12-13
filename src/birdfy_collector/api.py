@@ -124,6 +124,7 @@ class BirdfyApi:
         self._store = session_store
         self._endpoints = endpoints
         self._relogged = False
+        self._fallback = False
         redact.register(password_hash)
         redact.register(session_store.token)
         redact.register(session_store.user_id)
@@ -136,28 +137,49 @@ class BirdfyApi:
 
     # --- transport ---
 
-    def _host(self, kind: str) -> str:
-        return {
+    def _host(self, kind: str, swapped: bool = True) -> str:
+        host = {
             "login": LOGIN_HOST,
             "local": self._local_host,
             "api": f"{self._region}-api2{PRIMARY_DOMAIN}",
             "central": CENTRAL_HOST,
         }[kind]
+        if swapped and self._fallback and host.endswith(PRIMARY_DOMAIN):
+            host = host[: -len(PRIMARY_DOMAIN)] + FALLBACK_DOMAIN
+        return host
 
     async def _transport(self, method, kind, path, headers_fn, params=None, json_body=None):
-        """One request to a Birdfy host: returns (status, body bytes)."""
-        try:
-            async with self._http.request(
-                method,
-                self._endpoints.url(self._host(kind), path),
-                headers=headers_fn(),
-                params=params,
-                json=json_body,
-                timeout=API_TIMEOUT,
-            ) as resp:
-                return resp.status, await resp.read()
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise BirdfyError(f"Request failed: {type(err).__name__}") from None
+        """One request to a Birdfy host: returns (status, body bytes).
+
+        When an nvts.co host does not resolve or connect, the same host under netvue.co is
+        used for the rest of this client's life. HTTP errors never trigger that.
+        """
+        for attempt in (1, 2):
+            try:
+                async with self._http.request(
+                    method,
+                    self._endpoints.url(self._host(kind), path),
+                    headers=headers_fn(),
+                    params=params,
+                    json=json_body,
+                    timeout=API_TIMEOUT,
+                ) as resp:
+                    return resp.status, await resp.read()
+            except (aiohttp.ClientError, TimeoutError) as err:
+                unreachable = isinstance(
+                    err, (aiohttp.ClientConnectorError, aiohttp.ServerDisconnectedError)
+                )
+                if (
+                    attempt == 1
+                    and unreachable
+                    and not self._fallback
+                    and self._host(kind, False).endswith(PRIMARY_DOMAIN)
+                ):
+                    log.warning("A Birdfy host is unreachable; using %s from now on",
+                                FALLBACK_DOMAIN)
+                    self._fallback = True
+                    continue
+                raise BirdfyError(f"Request failed: {type(err).__name__}") from None
 
     def _auth_headers(self) -> dict[str, str]:
         ts = str(int(time.time() * 1000))
