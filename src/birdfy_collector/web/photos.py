@@ -1,0 +1,78 @@
+"""Photos, thumbnails and the full-size view, always found by database id."""
+
+import asyncio
+import logging
+import math
+from datetime import datetime
+
+from aiohttp import web
+
+from .. import files, keep, store
+from . import grid
+from .page import render
+
+log = logging.getLogger(__name__)
+
+
+def _row(service, request):
+    """The saved, unexpired photo the request names, or 404."""
+    text = request.match_info["id"]
+    row = None if len(text) > 18 else service.db.execute(
+        keep.ROWS + "WHERE p.id = ? AND p.status = 'saved' AND p.deleted_at IS NULL", (int(text),)
+    ).fetchone()
+    if row is None:
+        raise web.HTTPNotFound()
+    return row
+
+
+def _source(service, row):
+    """The file: where the Keep flag says, else where an interrupted move left it."""
+    for kept in (bool(row["kept"]), not row["kept"]):
+        try:
+            path = files.photo_path(service.settings.data_dir, row["public_id"], row["alarm_id"],
+                                    row["filename"], kept)
+        except ValueError:
+            break
+        if path.is_file():
+            return path
+    raise web.HTTPNotFound()
+
+
+async def photo(request):
+    service = request.app["service"]
+    return web.FileResponse(_source(service, _row(service, request)))
+
+
+async def thumb(request):
+    service = request.app["service"]
+    row = _row(service, request)
+    source = _source(service, row)
+    try:
+        async with request.app["thumb_lock"]:
+            path = await asyncio.to_thread(files.thumbnail, service.settings.data_dir,
+                                           row["id"], source)
+    except Exception:
+        log.warning("could not make the thumbnail for photo %s", row["id"], exc_info=True)
+        raise web.HTTPNotFound() from None
+    return web.FileResponse(path)
+
+
+async def view(request):
+    service = request.app["service"]
+    row = _row(service, request)
+    visit = (row["serial"], row["alarm_id"])
+    ids = [r[0] for r in service.db.execute(
+        "SELECT id FROM photo WHERE serial = ? AND alarm_id = ? AND status = 'saved' "
+        "AND deleted_at IS NULL ORDER BY COALESCE(shot_ts, 0), id", visit)]
+    at = ids.index(row["id"])
+    expires = keep.expires_at(row["ts_utc"], row, service.settings.keep_unmarked_days)
+    if expires is not None:
+        label = grid.days_left_label(math.ceil((expires - service.clock()) / keep.DAY))
+    else:
+        label = "Kept" if row["kept"] else "Unmarked"
+    return render(
+        request, "view.html", id=row["id"], position=at + 1, count=len(ids), label=label,
+        prev=ids[at - 1] if at else None, next=ids[at + 1] if at + 1 < len(ids) else None,
+        when=datetime.fromtimestamp(row["ts_utc"], service.tz).strftime("%Y-%m-%d %H:%M"),
+        species=grid.species_label(store.effective_species(service.db, visit),
+                                   store.is_counted(service.db, visit)))
