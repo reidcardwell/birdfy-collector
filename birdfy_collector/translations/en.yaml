@@ -1,0 +1,52 @@
+configuration:
+  birdfy_email:
+    name: Birdfy account email
+    description: The email address you use to sign in to the Birdfy app. Required.
+  birdfy_password:
+    name: Birdfy account password
+    description: The password for that Birdfy account. Required.
+  collection_interval:
+    name: Minutes between collections
+    description: How often to check Birdfy for new visits. The shortest allowed is 15 minutes.
+  keep_unmarked_days:
+    name: Days to keep unmarked photos
+    description: Photos you have not marked to keep are deleted after this many days. 0 keeps them forever.
+  min_free_gb:
+    name: Minimum free disk space (GB)
+    description: Photos stop being saved when free disk space drops below this. 0 turns the check off.
+  time_zone:
+    name: Time zone
+    description: A time zone name such as Europe/London. Leave empty to use the system time zone.
+  mqtt_host:
+    name: MQTT broker host
+    description: The address of your MQTT broker. Leave empty to turn MQTT off.
+  mqtt_port:
+    name: MQTT broker port
+    description: The port your MQTT broker listens on. Usually 1883, or 8883 with TLS.
+  mqtt_username:
+    name: MQTT user name
+    description: The user name for the MQTT broker, if it needs one.
+  mqtt_password:
+    name: MQTT password
+    description: The password for the MQTT broker, if it needs one.
+  mqtt_tls:
+    name: Use TLS for MQTT
+    description: Encrypt the connection to the MQTT broker.
+  ai_provider:
+    name: AI provider
+    description: Which service names the birds in photos. Choose none to turn AI off.
+  ai_url:
+    name: AI service address
+    description: The address of an OpenAI-compatible service. Only used with the openai-compatible provider.
+  ai_model:
+    name: AI model name
+    description: The model the AI service should use. Leave empty for the Anthropic default.
+  ai_key:
+    name: AI service key
+    description: The API key for the AI service.
+  ai_daily_limit:
+    name: Most AI calls per day
+    description: A cap on AI calls each day, to keep costs down. 0 stops all AI calls.
+  log_level:
+    name: Log detail
+    description: How much the App writes to its log. Use debug only when hunting a problem.
