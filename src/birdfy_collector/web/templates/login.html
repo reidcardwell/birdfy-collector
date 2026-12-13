@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Log in · Birdfy Collector{% endblock %}
+{% block main %}
+<form class="login" method="post" action="{{ base }}login">
+  <h1>Log in</h1>
+  {% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
+  <label>Password <input type="password" name="password" autocomplete="current-password" autofocus required></label>
+  <button type="submit">Log in</button>
+</form>
+{% endblock %}
