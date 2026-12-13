@@ -177,6 +177,76 @@ photos by state, and the result of the recent runs. Error texts have names, path
 removed. It holds no photos, species, visit times, serial numbers or secrets. Read it before
 you post it anyway.
 
+## Settings
+
+Every setting can be given as an environment variable. Secrets can also be given as a path to a file by adding `_FILE` to the name, for example `BIRDFY_COLLECTOR_BIRDFY_PASSWORD_FILE`. An optional TOML file named by `BIRDFY_COLLECTOR_CONFIG_FILE` can hold the same settings by key. The environment wins over the file. `check-config` names the setting at fault for each mistake. The App takes only the settings marked yes under "On the App form"; the rest are set for you.
+
+| Setting | Environment variable | Default | On the App form | Meaning |
+|---|---|---|---|---|
+| `birdfy_email` | `BIRDFY_COLLECTOR_BIRDFY_EMAIL` | — | yes | Email of the Birdfy account the collector signs in with. Required. |
+| `birdfy_password` | `BIRDFY_COLLECTOR_BIRDFY_PASSWORD` | — | yes | Password of that account. Required. Secret. |
+| `collection_interval` | `BIRDFY_COLLECTOR_COLLECTION_INTERVAL` | `60` | yes | Minutes between collections. At least 15. |
+| `keep_unmarked_days` | `BIRDFY_COLLECTOR_KEEP_UNMARKED_DAYS` | `90` | yes | Days an unmarked photo is kept after its visit. `0` keeps them forever. |
+| `min_free_gb` | `BIRDFY_COLLECTOR_MIN_FREE_GB` | `5` | yes | Photos stop being saved when free disk space falls below this many GB. `0` turns the check off. |
+| `time_zone` | `BIRDFY_COLLECTOR_TIME_ZONE` | — | yes | IANA time zone name, such as `Europe/London`, used to group visits by day and hour. When unset: `TZ`, then the system zone, then UTC. |
+| `mqtt_host` | `BIRDFY_COLLECTOR_MQTT_HOST` | — | yes | MQTT broker host. Empty turns MQTT off. In the App, the broker Home Assistant offers is used when this is empty. |
+| `mqtt_port` | `BIRDFY_COLLECTOR_MQTT_PORT` | `1883` | yes | MQTT broker port. |
+| `mqtt_username` | `BIRDFY_COLLECTOR_MQTT_USERNAME` | — | yes | MQTT user name, if the broker needs one. |
+| `mqtt_password` | `BIRDFY_COLLECTOR_MQTT_PASSWORD` | — | yes | MQTT password, if the broker needs one. Secret. |
+| `mqtt_tls` | `BIRDFY_COLLECTOR_MQTT_TLS` | `false` | yes | Use TLS for the MQTT connection. |
+| `page_access` | `BIRDFY_COLLECTOR_PAGE_ACCESS` | — | no | How the photo page checks who is asking: `ingress`, `password` or `proxy-header`. Required to run `serve`; the App always uses `ingress`. |
+| `page_password` | `BIRDFY_COLLECTOR_PAGE_PASSWORD` | — | no | The page password. Required when `page_access` is `password`. Secret. |
+| `proxy_header_name` | `BIRDFY_COLLECTOR_PROXY_HEADER_NAME` | — | no | Name of the header your proxy sets. Required for `proxy-header`. |
+| `proxy_header_value` | `BIRDFY_COLLECTOR_PROXY_HEADER_VALUE` | — | no | The value that header must carry. Required for `proxy-header`. |
+| `page_origin` | `BIRDFY_COLLECTOR_PAGE_ORIGIN` | — | no | Public address of the page, such as `https://birdfy.example.com`. Required for `proxy-header`; writes are accepted only from this origin. |
+| `listen_address` | `BIRDFY_COLLECTOR_LISTEN_ADDRESS` | — | no | Address the page listens on. When unset: `127.0.0.1` for `proxy-header`, otherwise `0.0.0.0`. |
+| `listen_port` | `BIRDFY_COLLECTOR_LISTEN_PORT` | `8099` | no | Port the page listens on. |
+| `data_dir` | `BIRDFY_COLLECTOR_DATA_DIR` | `/data` | no | Folder for the database and photos. The App and the container use `/data`. |
+| `ai_provider` | `BIRDFY_COLLECTOR_AI_PROVIDER` | `none` | yes | `none`, `openai-compatible`, `anthropic` or `claude-cli`. `claude-cli` is not offered on the App form. |
+| `ai_url` | `BIRDFY_COLLECTOR_AI_URL` | — | yes | Address of an OpenAI-compatible service. Used by `openai-compatible` only. |
+| `ai_model` | `BIRDFY_COLLECTOR_AI_MODEL` | — | yes | Model name. Required for `openai-compatible`; `claude-opus-5-5` when unset for `anthropic` and `claude-cli`. |
+| `ai_key` | `BIRDFY_COLLECTOR_AI_KEY` | — | yes | API key for the AI service. Secret. |
+| `ai_daily_limit` | `BIRDFY_COLLECTOR_AI_DAILY_LIMIT` | `25` | yes | Most automatic AI calls per day. `0` stops them. |
+| `log_level` | `BIRDFY_COLLECTOR_LOG_LEVEL` | `info` | yes | `debug`, `info`, `warning` or `error`. |
+
+## What is sent where
+
+| To | What it receives | When |
+|---|---|---|
+| **Birdfy's cloud** | Your account email and password (the password in the form Birdfy's API expects, an MD5 hash), then the saved session. Requests for events, photo links, photos and the feeder's status. | Always. This is the point of the program. |
+| **Your MQTT broker** | Visit totals and species counts, the last collection time, the last error text (with serial numbers and links removed), the result of the last Keep, and battery, charging, signal and connection when the account can read them. Topics use a short public id, never the feeder's serial. | Only when `mqtt_host` is set, or the App finds Home Assistant's broker. |
+| **The AI provider you chose** | Up to 4 photos of one visit, scaled to 1600 px, and a fixed prompt asking for species, sex and confidence. | Only when `ai_provider` is set **and** you turn on *AI help* or *Automatic checks* on the page. |
+
+**AI is off by default.** With no provider, or with the page switches off, there is no AI button,
+no check runs and no photo leaves your machine. The two switches start off and take effect at
+once. They are not exposed to Home Assistant or MQTT, so nobody else can turn on a paid service.
+
+Providers: `openai-compatible` (OpenAI, OpenRouter, Ollama, LM Studio and the like; set
+`ai_url` and `ai_model`), `anthropic` (your API key) and `claude-cli` (a Claude Code login on
+the same machine; not available in the App or the container). Run `birdfy-collector ai-test`
+to check the connection and the answer format. It does not measure accuracy. **Small local
+models may do poorly** at telling similar species apart; read each suggestion before you
+accept it. Only through `claude-cli` has the AI been tried on real visits; the other providers
+are untested.
+
+## Limits and safety
+
+- **15-minute limit.** The collector reads from Birdfy and never collects within 15 minutes of
+  the last collection, so `collection_interval` cannot go below 15. A Keep press inside that
+  window is stored, answered at once, and applied by the next collection.
+- **Retries.** A photo that fails to download is tried again up to 10 times, spread over about
+  3 days. After that it is marked unavailable. A run counts as successful only if every needed
+  page was read and no photo has been failing for more than 24 hours.
+- <a id="the-safety-stop"></a>**The 25% safety stop.** If more than 25% of your unmarked photos
+  would expire in one run, nothing is deleted and an error is shown. That catches a wrong clock
+  or a mistyped `keep_unmarked_days`. First check the clock, the time zone and that setting. If
+  the expiry is real, clear the stop: on the page, open the settings panel and press
+  **Delete expired photos now** (it asks you to confirm), or run
+  `birdfy-collector maintain --force`. Both delete only expired, unmarked photos.
+- **Free space.** When free disk space falls below `min_free_gb`, photos stop being saved and
+  an error is shown. Visits are still recorded. Free some space or lower `keep_unmarked_days`
+  to let expiry do it. Set `min_free_gb` to `0` to turn the check off.
+
 ## Credit
 
 The request signing and event parsing come from

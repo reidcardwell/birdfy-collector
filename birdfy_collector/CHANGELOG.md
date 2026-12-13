@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+- Collects every visit and photo from a Birdfy feeder on a schedule, never more often than every 15 minutes.
+- A photo page with Keep, species corrections, filters and a battery chart.
+- Photos you mark Keep are never deleted. Unmarked photos expire after `keep_unmarked_days`, with a 25% safety stop.
+- A nightly snapshot of the database, `birdfy-snapshot.db`.
+- Home Assistant over MQTT: sensors, a Keep button, an example dashboard, an example script and a blueprint for "the collector has stopped".
+- Optional AI species suggestions, off by default.
+- Three installs: Home Assistant App, Docker Compose, and Linux with uv and systemd.
+- Commands: `serve`, `collect`, `check-config`, `maintain`, `import`, `ai-test` and `diagnostics`.
+
+**Public contract.** From this release, these are promised not to change without a note here and, where possible, a way to carry on:
+
+- setting names and their environment variable names,
+- MQTT topics,
+- Home Assistant entity ids,
+- the database schema.
+
+Anything else may change in any release.
+
+Tested only on Birdfy product code Q14 in region us-east-1.
