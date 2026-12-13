@@ -293,4 +293,4 @@ def latest(db, visit):
     """(the newest check of a visit, the newest finished one); either may be None."""
     rows = db.execute("SELECT * FROM ai_check WHERE serial = ? AND alarm_id = ? ORDER BY id DESC",
                       visit).fetchall()
-    return (rows[0] if rows else None), next((r for r in rows if r["status"] == "done"), None)
+    return (rows[0] if rows else None), next((r for r in rows if r["status"] == "done" and r["result_json"]), None)
