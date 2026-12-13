@@ -1,0 +1,46 @@
+name: Birdfy Collector
+version: 0.1.0
+slug: birdfy_collector
+description: Saves every visit and photo from a Birdfy feeder to storage you control.
+url: https://github.com/reidcardwell/birdfy-collector
+arch:
+  - amd64
+  - aarch64
+image: ghcr.io/reidcardwell/birdfy-collector
+ingress: true
+panel_icon: mdi:bird
+panel_title: Birdfy
+services:
+  - mqtt:want
+backup_exclude:
+  - photos/unkept
+  - thumbs
+options:
+  birdfy_email: ""
+  birdfy_password: ""
+  collection_interval: 60
+  keep_unmarked_days: 90
+  min_free_gb: 5
+  mqtt_port: 1883
+  mqtt_tls: false
+  ai_provider: none
+  ai_daily_limit: 25
+  log_level: info
+schema:
+  birdfy_email: str
+  birdfy_password: password
+  collection_interval: int(15,)
+  keep_unmarked_days: int(0,)
+  min_free_gb: int(0,)
+  time_zone: str?
+  mqtt_host: str?
+  mqtt_port: port
+  mqtt_username: str?
+  mqtt_password: password?
+  mqtt_tls: bool
+  ai_provider: list(none|openai-compatible|anthropic)
+  ai_url: str?
+  ai_model: str?
+  ai_key: password?
+  ai_daily_limit: int(0,)
+  log_level: list(debug|info|warning|error)
