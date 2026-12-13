@@ -207,12 +207,14 @@ async def test_unrecognized_reply_is_an_error_not_an_empty_list(fake, rig, kind,
     assert S1 not in result.error
 
 
-async def test_unreadable_events_are_an_error_and_the_rest_are_saved(fake, rig):
+async def test_unreadable_events_are_skipped_and_do_not_block_the_backfill(fake, rig, caplog):
     events = fake.add_feeder(S1, events=3)
     events[1]["alertTime"] = None
     result = await rig.run(T0)
-    assert result.status == "error" and "unrecognized form" in result.error
-    assert rig.count("visit") == 2 and rig.count("feeder", "backfilled_at IS NOT NULL") == 0
+    assert result.status == "ok" and result.error is None
+    assert "unrecognized form" in caplog.text
+    assert rig.count("visit") == 2 and rig.count("feeder", "backfilled_at IS NOT NULL") == 1
+    assert collect.last_success(rig.db) is not None
 
 
 # --- repeat runs and the lock ---

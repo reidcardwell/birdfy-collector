@@ -104,8 +104,31 @@ def species_options(db) -> list:
         "AND p.deleted_at IS NULL) ORDER BY vs.species")]
 
 
-def find_visits(db, flt, tz, keep_days, now) -> list:
-    """Every visit with a photo that passes the filters, in the order asked for."""
+ANSWER_CHUNK = 400
+
+
+def _answers(db, keys) -> dict:
+    """The species rows of just these visits."""
+    answers: dict = {}
+    keys = list(keys)
+    for i in range(0, len(keys), ANSWER_CHUNK):
+        chunk = keys[i:i + ANSWER_CHUNK]
+        marks = ",".join(["(?, ?)"] * len(chunk))
+        for r in db.execute(
+            "SELECT serial, alarm_id, source, species, sex FROM visit_species "
+            f"WHERE (serial, alarm_id) IN (VALUES {marks})", [x for k in chunk for x in k]
+        ):
+            answers.setdefault((r[0], r[1]), []).append((r[2], r[3], r[4]))
+    return answers
+
+
+def _counted(first) -> bool:
+    return first["verdict"] == "species" or (first["verdict"] is None and bool(first["is_bird"]))
+
+
+def find_visits(db, flt, tz, keep_days, now) -> tuple:
+    """The visits with a photo that passes the filters, in the order asked for: how many
+    there are, how many pages, and the visits of the requested page (clamping flt["page"])."""
     where, args = ["p.status = 'saved'", "p.deleted_at IS NULL"], []
     if flt["feeder"]:
         where.append("f.public_id = ?")
@@ -125,33 +148,43 @@ def find_visits(db, flt, tz, keep_days, now) -> list:
         "JOIN visit v USING (serial, alarm_id) JOIN feeder f ON f.serial = v.serial "
         "WHERE " + " AND ".join(where) + " ORDER BY v.ts_utc DESC, p.shot_ts, p.id", args
     ).fetchall()
-    answers: dict = {}
-    for r in db.execute("SELECT serial, alarm_id, source, species, sex FROM visit_species"):
-        answers.setdefault((r[0], r[1]), []).append((r[2], r[3], r[4]))
-    visits: dict = {}
+    grouped: dict = {}
     for r in rows:
-        key = (r["serial"], r["alarm_id"])
-        if key not in visits:
-            pairs = _effective(answers.get(key, []), r["verdict"])
-            counted = r["verdict"] == "species" or (r["verdict"] is None and bool(r["is_bird"]))
-            first = sorted((sp, sex) for src, sp, sex in answers.get(key, []) if src == "birdfy")
-            visits[key] = {"key": key, "id": r["id"], "corrected": r["verdict"] is not None,
-                           "original": species_label(first, bool(r["is_bird"])),
-                           "ts": r["ts_utc"], "feeder": r["name"] or r["public_id"], "photos": [],
-                           "pairs": pairs, "counted": counted, "expires": None,
-                           "when": datetime.fromtimestamp(r["ts_utc"], tz).strftime("%Y-%m-%d %H:%M")}
-        expires = keep.expires_at(r["ts_utc"], r, keep_days)
-        if expires is not None:
-            v = visits[key]
-            v["expires"] = expires if v["expires"] is None else min(v["expires"], expires)
-        visits[key]["photos"].append({"id": r["id"], "kept": bool(r["kept"]),
-                                      "label": photo_label(r, keep_days, now)})
-    found = [v for v in visits.values() if _matches(flt["species"], v["pairs"], v["counted"])]
+        grouped.setdefault((r["serial"], r["alarm_id"]), []).append(r)
+    if flt["species"]:  # only a species filter needs every visit's answers
+        everyone = _answers(db, grouped)
+        grouped = {k: g for k, g in grouped.items() if _matches(
+            flt["species"], _effective(everyone.get(k, []), g[0]["verdict"]), _counted(g[0]))}
+
+    def expires(group):
+        found = [e for r in group if (e := keep.expires_at(r["ts_utc"], r, keep_days)) is not None]
+        return min(found) if found else None
+
+    keys = list(grouped)
     if flt["sort"] == "expiring":
-        found.sort(key=lambda v: (v["expires"] is None, v["expires"] or 0))
-    for v in found:
-        v["species"] = species_label(v["pairs"], v["counted"])
-    return found
+        soonest = {k: expires(g) for k, g in grouped.items()}
+        keys.sort(key=lambda k: (soonest[k] is None, soonest[k] or 0))
+    pages = max(1, math.ceil(len(keys) / PAGE_SIZE))
+    flt["page"] = min(flt["page"], pages)
+    shown = keys[(flt["page"] - 1) * PAGE_SIZE:flt["page"] * PAGE_SIZE]
+    answers = _answers(db, shown)  # the rest of the history is never read for species
+    visits = []
+    for key in shown:
+        group = grouped[key]
+        r = group[0]
+        given = answers.get(key, [])
+        pairs = _effective(given, r["verdict"])
+        counted = _counted(r)
+        first = sorted((sp, sex) for src, sp, sex in given if src == "birdfy")
+        visits.append({
+            "key": key, "id": r["id"], "corrected": r["verdict"] is not None,
+            "original": species_label(first, bool(r["is_bird"])), "ts": r["ts_utc"],
+            "feeder": r["name"] or r["public_id"], "pairs": pairs, "counted": counted,
+            "expires": expires(group), "species": species_label(pairs, counted),
+            "photos": [{"id": p["id"], "kept": bool(p["kept"]),
+                        "label": photo_label(p, keep_days, now)} for p in group],
+            "when": datetime.fromtimestamp(r["ts_utc"], tz).strftime("%Y-%m-%d %H:%M")})
+    return len(keys), pages, visits
 
 
 def ai_card(db, v) -> dict:
@@ -182,10 +215,7 @@ def build(service, query) -> dict:
         "SELECT public_id, name FROM feeder ORDER BY name, public_id")]
     flt = parse_filters(query, {f["public_id"] for f in feeders}, tz)
     now = int(service.clock())
-    found = find_visits(db, flt, tz, s.keep_unmarked_days, now)
-    pages = max(1, math.ceil(len(found) / PAGE_SIZE))
-    flt["page"] = min(flt["page"], pages)
-    shown = found[(flt["page"] - 1) * PAGE_SIZE:flt["page"] * PAGE_SIZE]
+    total, pages, shown = find_visits(db, flt, tz, s.keep_unmarked_days, now)
     ai_on = ai.help_on(service)
     for v in shown:
         v["ai"] = ai_card(db, v) if ai_on else None
@@ -197,7 +227,7 @@ def build(service, query) -> dict:
         "flt": flt, "feeders": feeders, "species_options": species_options(db), "kept_options": KEPT,
         "sort_options": SORTS, "not_identified": NOT_IDENTIFIED, "not_a_bird": NOT_A_BIRD,
         "visits": shown, "ai_on": ai_on,
-        "total": len(found), "pages": pages, "filtered": filtered,
+        "total": total, "pages": pages, "filtered": filtered,
         "any_photos": bool(db.execute(
             "SELECT 1 FROM photo WHERE status = 'saved' AND deleted_at IS NULL LIMIT 1"
         ).fetchone()),

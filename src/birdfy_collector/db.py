@@ -67,6 +67,11 @@ V1 = [
         finished_at INTEGER,
         FOREIGN KEY (serial, alarm_id) REFERENCES visit(serial, alarm_id)
     )""",
+    "CREATE INDEX visit_by_time ON visit(ts_utc)",
+    (
+        "CREATE INDEX photo_saved ON photo(serial, alarm_id) "
+        "WHERE status = 'saved' AND deleted_at IS NULL"
+    ),
     "CREATE UNIQUE INDEX ai_check_one_auto ON ai_check(serial, alarm_id) WHERE trigger = 'auto'",
     """CREATE TABLE feeder_status (
         serial TEXT NOT NULL REFERENCES feeder(serial),

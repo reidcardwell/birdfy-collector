@@ -175,14 +175,14 @@ async def _read_pages(db, api, feeder, pid, clock) -> list[str]:
                         store.store_event(db, serial, raw)
                         oldest = ts if oldest is None else min(oldest, ts)
                 if cutoff is not None and oldest is not None and oldest <= cutoff:
-                    if not unusable:
-                        _mark_read(db, serial, started)
-                    return _unusable(pid, unusable)
+                    _mark_read(db, serial, started)
+                    _warn_unusable(pid, unusable)
+                    return []
     except BirdfyError as err:
-        return [f"feeder {pid}: events not fully read: {err}", *_unusable(pid, unusable)]
-    if unusable:
-        return _unusable(pid, unusable)
+        _warn_unusable(pid, unusable)
+        return [f"feeder {pid}: events not fully read: {err}"]
     _mark_read(db, serial, started)  # only now has every page been read
+    _warn_unusable(pid, unusable)
     return []
 
 
@@ -332,5 +332,8 @@ def _low_space(settings) -> str | None:
     return f"disk space is low: {free / GB:.1f} GB free, {settings.min_free_gb} GB required"
 
 
-def _unusable(pid, count) -> list[str]:
-    return [f"feeder {pid}: {count} event(s) in an unrecognized form"] if count else []
+def _warn_unusable(pid, count) -> None:
+    """Events that cannot be parsed are skipped and logged, not an error: every page was
+    still read, so the read cutoff must advance."""
+    if count:
+        log.warning("feeder %s: %s event(s) in an unrecognized form were skipped", pid, count)

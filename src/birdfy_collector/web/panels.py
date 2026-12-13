@@ -1,6 +1,7 @@
 """The feeder panels and the settings panel."""
 
 import os
+import threading
 import time
 from datetime import datetime
 
@@ -109,11 +110,7 @@ def expired_count(service, now) -> int:
     return len(maintain._expired(service.db, now, service.settings.keep_unmarked_days)[0])
 
 
-def disk_use(holder, data_dir) -> int:
-    """Bytes under photos/ and thumbs/, looked up at most once a minute."""
-    cached = getattr(holder, "disk_cache", None)
-    if cached and time.monotonic() - cached[0] < DISK_CACHE_SECONDS:
-        return cached[1]
+def _walk_size(data_dir) -> int:
     total = 0
     for sub in ("photos", "thumbs"):
         for root, _, names in os.walk(os.path.join(data_dir, sub)):
@@ -122,8 +119,28 @@ def disk_use(holder, data_dir) -> int:
                     total += os.lstat(os.path.join(root, name)).st_size
                 except OSError:
                     pass
-    holder.disk_cache = (time.monotonic(), total)
     return total
+
+
+def _refresh_disk_use(holder, data_dir) -> None:
+    try:
+        holder.disk_cache = (time.monotonic(), _walk_size(data_dir))
+    finally:
+        holder.disk_refreshing = False
+
+
+def disk_use(holder, data_dir) -> int:
+    """Bytes under photos/ and thumbs/, looked up at most once a minute. Only the first look
+    waits for the walk; after that a stale figure is shown while a thread refreshes it, so
+    the walk never holds up the event loop."""
+    cached = getattr(holder, "disk_cache", None)
+    if cached is None:
+        holder.disk_cache = cached = (time.monotonic(), _walk_size(data_dir))
+    elif time.monotonic() - cached[0] >= DISK_CACHE_SECONDS and not getattr(
+            holder, "disk_refreshing", False):
+        holder.disk_refreshing = True
+        threading.Thread(target=_refresh_disk_use, args=(holder, data_dir), daemon=True).start()
+    return cached[1]
 
 
 def ai_panel(service) -> dict:
