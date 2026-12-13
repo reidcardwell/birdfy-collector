@@ -228,18 +228,34 @@ async def test_unreadable_events_are_saved_and_do_not_block_the_backfill(fake, r
 
 
 @pytest.mark.parametrize("total, bad, status", [
-    (8, 8, "error"), (8, 5, "error"), (8, 4, "ok"), (2, 2, "error"), (2, 1, "ok"),
+    (8, range(8), "error"), (8, range(5), "error"), (8, range(4), "ok"), (2, range(2), "error"),
+    (2, range(1), "ok"), (1, range(1), "ok"),
+    (12, range(1, 12, 2), "error"),  # only some kinds of event changed, and the newest is readable
+    (30, range(20, 30), "ok"),  # old trouble, long past
 ])
 async def test_a_changed_format_is_an_error_but_odd_events_are_not(fake, rig, total, bad, status):
     """The newest events all unreadable means nothing new is collected: that must not look
     healthy, even while older events still parse."""
     events = fake.add_feeder(S1, events=total)  # newest first
-    for e in events[:bad]:
-        e["when"] = e.pop("alertTime")
+    for i in bad:
+        events[i]["when"] = events[i].pop("alertTime")
     result = await rig.run(T0)
     assert result.status == status
     assert (collect.last_success(rig.db) is None) == (status == "error")
-    assert rig.count("visit") == total - bad and rig.count("unreadable_event") == bad
+    assert rig.count("visit") == total - len(bad)
+    assert rig.count("unreadable_event") == len(bad)
+
+
+async def test_an_unreadable_format_does_not_reread_the_whole_history(fake, rig):
+    events = fake.add_feeder(S1, events=9)
+    fake.page_size = 3
+    assert (await rig.run(T0)).status == "ok"
+    for e in events:
+        e["when"] = e.pop("alertTime")
+    before = len(fake.event_params)
+    result = await rig.run(T0 + HOUR)
+    assert result.status == "error" and "changed its format" in result.error
+    assert len(fake.event_params) - before == 1
 
 
 async def test_a_complete_copy_replaces_the_unreadable_one(fake, rig):

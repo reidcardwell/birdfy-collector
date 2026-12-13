@@ -21,7 +21,8 @@ LOCK_NAME = ".collect.lock"
 MIN_GAP = 15 * 60  # C2: never collect within 15 minutes of the last collection
 JOB = "collect"
 OVERLAP = 48 * 3600  # re-read this far before the last success, for late species and photos
-FORMAT_CHANGED = 5  # this many unreadable events in a row, newest first, is no longer an odd one out
+NEWEST = 20  # the events judged when deciding whether Birdfy changed its format
+FORMAT_CHANGED = 5  # this many unreadable ones among them are no longer odd ones out
 MAX_DOWNLOADS = 4
 GB = 1024**3
 STALE_AFTER = 24 * 3600
@@ -162,7 +163,7 @@ async def _read_pages(db, api, feeder, pid, clock) -> list[str]:
     started = int(clock())
     done = db.execute("SELECT backfilled_at FROM feeder WHERE serial = ?", (serial,)).fetchone()[0]
     cutoff = None if done is None else done - OVERLAP
-    unusable = seen = newest_unusable = 0
+    unusable = seen = newest_unusable = 0  # events come newest first
     try:
         async with contextlib.aclosing(api.event_pages(serial)) as pages:
             async for events in pages:
@@ -174,20 +175,24 @@ async def _read_pages(db, api, feeder, pid, clock) -> list[str]:
                             ts = parse_event(raw).ts_utc
                         except EventError as err:
                             unusable += 1
-                            newest_unusable += unusable == seen  # none newer could be read
+                            newest_unusable += seen <= NEWEST
                             store.save_unreadable(db, serial, raw, str(err), started)
                             continue
                         store.store_event(db, serial, raw)
                         oldest = ts if oldest is None else min(oldest, ts)
-                if cutoff is not None and oldest is not None and oldest <= cutoff:
+                # A page with nothing readable has no time to compare: going on would read
+                # the whole history again on every run.
+                if cutoff is not None and (oldest is None or oldest <= cutoff):
                     break
     except BirdfyError as err:
         _warn_unusable(pid, unusable)
         return [f"feeder {pid}: events not fully read: {err}"]
     _warn_unusable(pid, unusable)
-    if newest_unusable and newest_unusable >= min(seen, FORMAT_CHANGED):
-        return [(f"feeder {pid}: the newest {newest_unusable} event(s) could not be read; "
-                "Birdfy may have changed its format")]
+    newest = min(seen, NEWEST)
+    if newest_unusable >= FORMAT_CHANGED or (newest_unusable == newest and newest > 1):
+        # Worded like a failed page, because Keep requests must wait for such a visit too.
+        return [(f"feeder {pid}: events not fully read: {newest_unusable} of the newest {newest} "
+                 "could not be read; Birdfy may have changed its format")]
     _mark_read(db, serial, started)  # only now has every needed page been read
     return []
 

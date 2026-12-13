@@ -120,6 +120,14 @@ def _unreadable_key(raw) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def is_unreadable(conn, serial: str, alarm_id: str) -> bool:
+    """Whether this event is saved but waits for a version that can read it."""
+    return conn.execute(
+        "SELECT 1 FROM unreadable_event WHERE serial = ? AND digest = ?",
+        (serial, _unreadable_key({"alarmId": alarm_id})),
+    ).fetchone() is not None
+
+
 def save_unreadable(conn, serial: str, raw, reason: str, now: int) -> None:
     """Keep an event that cannot be parsed as it last came, unless it is already a visit."""
     alarm_id = (raw.get("alarmId") or raw.get("id")) if isinstance(raw, dict) else None

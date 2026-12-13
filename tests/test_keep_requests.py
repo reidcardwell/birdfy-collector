@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from factories import raw_event
 from test_service import S1, T0, add_event, fake, rig
 
-from birdfy_collector import db, keep_requests, store
+from birdfy_collector import collect, db, keep_requests, store
 from birdfy_collector.ids import public_id
 
 PID = public_id(S1)
@@ -101,3 +101,27 @@ async def test_a_named_visit_that_arrives_is_kept_even_without_a_covering_collec
     rig.clock.t = T0 + 900
     await svc.tick()
     assert rig.one("SELECT status FROM keep_request WHERE alarm_id = '0001-alarm-late'") == "done"
+
+
+async def test_a_visit_that_cannot_be_read_yet_keeps_its_request_waiting(fake, rig):
+    """With one odd event the collection succeeds, and with a changed format it fails: in
+    both cases Birdfy does know the visit, so the Keep must not be refused."""
+    svc = await collected(fake, rig)
+    events = fake.feeders[S1]["events"]
+    add_event(fake, S1, "0001-alarm-0099", T0 + 60)
+    odd = next(e for e in events if e["alarmId"] == "0001-alarm-0099")
+    good = odd.pop("alertTime")
+    svc.clock.t = T0 + 120
+    assert svc.request_keep(PID, "0001-alarm-0099").status == "waiting"
+    svc.clock.t = T0 + 3600
+    await svc.tick()
+    assert collect.last_success(rig.db) == T0 + 3600 and rows(rig)[0]["status"] == "waiting"
+    others = [(e, e.pop("alertTime")) for e in events if e is not odd]
+    svc.clock.t = T0 + 7200
+    await svc.tick()
+    assert collect.last_success(rig.db) == T0 + 3600 and rows(rig)[0]["status"] == "waiting"
+    for e, when in [*others, (odd, good)]:
+        e["alertTime"] = when
+    svc.clock.t = T0 + 10800
+    await svc.tick()
+    assert rows(rig)[0]["status"] == "done"

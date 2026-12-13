@@ -138,6 +138,8 @@ def settle(service, result, started) -> list:
             stored = db.execute(
                 "SELECT 1 FROM visit WHERE serial = ? AND alarm_id = ?", (serial, alarm_id)
             ).fetchone()
+            if not stored and store.is_unreadable(db, serial, alarm_id):
+                continue  # Birdfy has it: keep it once it can be read
             alarm_id = alarm_id if stored else None
             missing = "Birdfy does not know that visit"
         if alarm_id is not None:
