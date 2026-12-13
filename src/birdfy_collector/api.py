@@ -1,0 +1,251 @@
+"""Read-only client for Birdfy's undocumented cloud API.
+
+The login, the request signing, the domain fallback, the response shapes and the AWS IoT
+status read are taken from adkulik/ha-birdfy (MIT, Copyright (c) 2026 Adam Kulik); see
+THIRD_PARTY.md. Live view, video and VicoHome are left out.
+
+Nothing here writes to Birdfy. Tokens, serials and links are never put in an error message.
+"""
+
+import hashlib
+import hmac
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+import aiohttp
+
+from . import redact
+from .session import SessionStore
+
+log = logging.getLogger(__name__)
+
+UCID = "b3cf543b57"
+USER_AGENT = "Birdfy/1.19.2 (build 123960) NetvueSDK/1.6.1 Android/12"
+LOGIN_HOST = "localweb.nvts.co"
+CENTRAL_HOST = "centralapi.nvts.co"
+DEFAULT_REGION = "eu-central-1"
+PRIMARY_DOMAIN = ".nvts.co"
+FALLBACK_DOMAIN = ".netvue.co"
+API_TIMEOUT = aiohttp.ClientTimeout(total=30)
+
+_REGION = re.compile(r"[a-z]{2}(?:-[a-z]+)+-\d{1,2}")
+_BIRDFY_HOST = re.compile(r"(?:[a-z0-9-]+\.)+(?:nvts|netvue)\.co")
+
+
+class BirdfyError(Exception):
+    """Any failure talking to Birdfy. Messages never hold a URL, token or serial."""
+
+
+class BirdfyAuthError(BirdfyError):
+    """Login failed or the session was rejected."""
+
+
+class BirdfyReplyError(BirdfyError):
+    """Birdfy answered with something this client does not recognize."""
+
+
+@dataclass(frozen=True)
+class Endpoints:
+    """Scheme and port for every Birdfy and AWS host. Tests point real host names at a
+    local server by changing these (and the resolver)."""
+
+    scheme: str = "https"
+    port: int | None = None
+
+    def url(self, host: str, path: str) -> str:
+        return f"{self.scheme}://{host if self.port is None else f'{host}:{self.port}'}{path}"
+
+
+def hash_password(password: str) -> str:
+    """The password form the Birdfy login expects (MD5 hex)."""
+    return hashlib.md5(password.encode()).hexdigest()
+
+
+def _hmac_hex(key: str, msg: str) -> str:
+    return hmac.new(key.encode(), msg.encode(), hashlib.sha256).hexdigest()
+
+
+def signature(token: str, udid: str, user_id: str, ts: str) -> str:
+    """Chained HMAC-SHA256 behind the x-nvs-signature header."""
+    key = "nvs1" + token
+    for msg in (UCID, udid, user_id, ts):
+        key = _hmac_hex(key, msg)
+    return _hmac_hex(key, "nvs1_request")
+
+
+def _cloud_host(value) -> str | None:
+    """The host of an `https` URL under nvts.co or netvue.co; anything else is None."""
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except (ValueError, AttributeError):
+        return None
+    host = parts.hostname or ""
+    if (
+        parts.scheme != "https"
+        or port not in (None, 443)
+        or parts.username
+        or parts.password
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+        or not _BIRDFY_HOST.fullmatch(host)
+    ):
+        return None
+    return host
+
+
+def _unwrap(data):
+    if isinstance(data, dict) and isinstance(data.get("data"), dict):
+        return {"ret": data.get("ret"), **data["data"]}
+    return data
+
+
+def _fields(data) -> str:
+    return ", ".join(sorted(map(str, data))[:30]) if isinstance(data, dict) else type(data).__name__
+
+
+class BirdfyApi:
+    def __init__(
+        self,
+        http_session: aiohttp.ClientSession,
+        email: str,
+        password_hash: str,
+        session_store: SessionStore,
+        endpoints: Endpoints = Endpoints(),
+    ):
+        self._http = http_session
+        self._email = email.strip().lower()
+        self._password_hash = password_hash
+        self._store = session_store
+        self._endpoints = endpoints
+        self._relogged = False
+        redact.register(password_hash)
+        redact.register(session_store.token)
+        redact.register(session_store.user_id)
+        self._local_host = _cloud_host(session_store.local_endpoint) or LOGIN_HOST
+        self._region = (
+            session_store.region
+            if session_store.region and _REGION.fullmatch(session_store.region)
+            else DEFAULT_REGION
+        )
+
+    # --- transport ---
+
+    def _host(self, kind: str) -> str:
+        return {
+            "login": LOGIN_HOST,
+            "local": self._local_host,
+            "api": f"{self._region}-api2{PRIMARY_DOMAIN}",
+            "central": CENTRAL_HOST,
+        }[kind]
+
+    async def _transport(self, method, kind, path, headers_fn, params=None, json_body=None):
+        """One request to a Birdfy host: returns (status, body bytes)."""
+        try:
+            async with self._http.request(
+                method,
+                self._endpoints.url(self._host(kind), path),
+                headers=headers_fn(),
+                params=params,
+                json=json_body,
+                timeout=API_TIMEOUT,
+            ) as resp:
+                return resp.status, await resp.read()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise BirdfyError(f"Request failed: {type(err).__name__}") from None
+
+    def _auth_headers(self) -> dict[str, str]:
+        ts = str(int(time.time() * 1000))
+        token, user_id, udid = self._store.token, self._store.user_id, self._store.udid
+        return {
+            "Accept": "application/json",
+            "Accept-Charset": "UTF-8",
+            "User-Agent": USER_AGENT,
+            "x-nvs-signature": signature(token, udid, user_id, ts),
+            "x-nvs-time": ts,
+            "x-nvs-ucid": UCID,
+            "x-nvs-udid": udid,
+            "x-nvs-userid": user_id,
+            "x-nvs-version": '{"signature":2}',
+        }
+
+    async def login(self) -> None:
+        payload = {
+            "username": self._email,
+            "password": self._password_hash,
+            "locale": "en-US",
+            "platform": 0,
+        }
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+            "x-nvs-ucid": UCID,
+            "x-nvs-udid": self._store.udid,
+        }
+        status, body = await self._transport(
+            "POST", "login", "/v1/users/login/v2", lambda: headers, json_body=payload
+        )
+        try:
+            data = _unwrap(json.loads(body))
+        except ValueError:
+            data = None
+        if status >= 500:
+            raise BirdfyError(f"HTTP {status} from Birdfy login")
+        if not isinstance(data, dict):
+            if status in (401, 403):
+                raise BirdfyAuthError("Birdfy refused the login")
+            raise BirdfyReplyError("login: reply is not a JSON object")
+        token = data.get("token") or data.get("accessToken")
+        user_id = data.get("userID") or data.get("userId") or data.get("userid")
+        if status in (401, 403) or data.get("ret") not in (0, None) or not token or user_id is None:
+            raise BirdfyAuthError("Birdfy refused the login")
+        region = data.get("region") or DEFAULT_REGION
+        local = data.get("localEndpoint")
+        local_host = _cloud_host(local) if local else LOGIN_HOST
+        if not isinstance(region, str) or not _REGION.fullmatch(region) or not local_host:
+            raise BirdfyReplyError(
+                f"login: region or localEndpoint not accepted; fields: {_fields(data)}"
+            )
+        token, user_id = str(token), str(user_id)
+        redact.register(token)
+        redact.register(user_id)
+        self._region, self._local_host = region, local_host
+        self._store.set_login(token, user_id, region, f"https://{local_host}")
+        log.debug("Birdfy login ok")
+
+    async def _call(self, method, kind, path, params=None, json_body=None) -> bytes:
+        """A signed request. Logs in if there is no token; after a 401, logs in again once
+        per client instance, then raises BirdfyAuthError."""
+        while True:
+            if self._store.token is None:
+                await self.login()
+            status, body = await self._transport(
+                method, kind, path, self._auth_headers, params, json_body
+            )
+            if status == 401:
+                if self._relogged:
+                    raise BirdfyAuthError("Birdfy rejected the session")
+                self._relogged = True
+                self._store.clear_token()
+                continue
+            if status >= 400:
+                raise BirdfyError(f"HTTP {status} from Birdfy API")
+            return body
+
+    @staticmethod
+    def _reply(body: bytes, what: str) -> dict:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            raise BirdfyReplyError(f"{what}: reply is not JSON") from None
+        data = _unwrap(data)
+        if not isinstance(data, dict):
+            raise BirdfyReplyError(f"{what}: reply is a {_fields(data)}, not an object")
+        if data.get("ret") not in (0, None):
+            raise BirdfyReplyError(f"{what}: ret is not zero; fields: {_fields(data)}")
+        return data
