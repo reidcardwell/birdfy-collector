@@ -6,7 +6,8 @@
 <section class="viewer">
   <header>
     <h1>{{ species }}</h1>
-    <p>{{ when }} · photo {{ position }} of {{ count }} · {{ label }}</p>
+    {% if original %}<p class="original">Birdfy said: <span>{{ original }}</span></p>
+    {% endif %}<p>{{ when }} · photo {{ position }} of {{ count }} · {{ label }}</p>
   </header>
   <img class="full" src="{{ base }}photo/{{ id }}" alt="{{ species }}, {{ when }}">
   <nav class="pages" aria-label="Photos of this visit">
