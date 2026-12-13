@@ -152,6 +152,11 @@ async def correct_route(request):
     else:
         raise Refused("mode must be species, not_bird or birdfy.")
     service.publish("corrected")
+    return corrected_reply(service, visit, text)
+
+
+def corrected_reply(service, visit, text):
+    """The answer to a change of a visit's species: what the page should now show."""
     shown = grid.species_label(store.effective_species(service.db, visit),
                                store.is_counted(service.db, visit))
     corrected = service.db.execute(

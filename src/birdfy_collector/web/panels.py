@@ -7,6 +7,7 @@ from datetime import datetime
 from markupsafe import Markup
 
 from .. import files, maintain, redact, status
+from ..ai import service as ai
 
 CHART_DAYS = 30
 MIN_GAP = 2 * 3600  # a hole at least this long, and at least 3 collections, breaks the line
@@ -125,6 +126,18 @@ def disk_use(holder, data_dir) -> int:
     return total
 
 
+def ai_panel(service) -> dict:
+    """The AI switches. Without a valid provider they are off and disabled, with the reason."""
+    why = ai.reason(service)
+    usable = why is None
+    return {"reason": redact.redact(why) if why else None,
+            "help": usable and ai.switch(service.db, ai.HELP),
+            "automatic": usable and ai.switch(service.db, ai.AUTOMATIC),
+            "provider": service.settings.ai_provider, "usable": usable,
+            "destination": ai.destination(service),
+            "used": ai.auto_used_today(service), "limit": service.settings.ai_daily_limit}
+
+
 def settings_panel(app, service) -> dict:
     db, s, tz = service.db, service.settings, service.tz
     now = int(service.clock())
@@ -157,6 +170,7 @@ def settings_panel(app, service) -> dict:
         "used_gb": f"{disk_use(service, s.data_dir) / GB:.2f}",
         "free_gb": f"{files.free_space(s.data_dir) / GB:.1f}",
         "error": None if st.last_error == "none" else redact.redact(st.last_error),
+        "ai": ai_panel(service),
         "stop": stop and {"expired": expired_count(service, now), "total": stop.get("total"),
                           "days": s.keep_unmarked_days},
     }

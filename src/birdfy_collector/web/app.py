@@ -9,6 +9,7 @@ from jinja2 import Environment, FileSystemLoader
 from ..settings import PAGE_ACCESS
 from . import access as access_mod
 from . import actions, grid, panels, photos
+from . import ai as ai_routes
 from .page import render
 
 HERE = Path(__file__).parent
@@ -83,6 +84,7 @@ def create_app(service) -> web.Application:
     for name, handler in (("view", photos.view), ("photo", photos.photo), ("thumb", photos.thumb)):
         app.router.add_get(f"/{name}/{{id:[0-9]+}}", handler)
     actions.add_routes(app)
+    ai_routes.add_routes(app)
     if mode == "password":
         app.router.add_get("/login", login_form)
         app.router.add_post("/login", login)

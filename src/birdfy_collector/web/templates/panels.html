@@ -26,6 +26,16 @@
       <dt>Disk used by photos</dt><dd>{{ settings.used_gb }} GB ({{ settings.free_gb }} GB free)</dd>
     </dl>
     {% if settings.error %}<p class="error" role="alert">Last error: {{ settings.error }}</p>{% else %}<p class="muted">No errors.</p>{% endif %}
+    <div class="ai-settings">
+      <h3>AI help</h3>
+      <label><input type="checkbox" class="ai-switch" data-switch="ai_help"{% if settings.ai.help %} checked{% endif %}{% if not settings.ai.usable %} disabled{% endif %}> AI help</label>
+      <label><input type="checkbox" class="ai-switch" data-switch="ai_automatic"{% if settings.ai.automatic %} checked{% endif %}{% if not settings.ai.usable %} disabled{% endif %}> Automatic checks</label>
+      {% if settings.ai.reason %}<p class="muted">AI is unavailable: {{ settings.ai.reason }}.</p>{% else %}
+      <p class="muted">With AI help on, the photos of a visit you ask about are sent to {{ settings.ai.destination }}. Automatic checks also need AI help on.</p>
+      <p>Automatic checks used today: {{ settings.ai.used }} of {{ settings.ai.limit }}</p>
+      <button type="button" id="ai-test">Test the AI provider</button>
+      {% endif %}
+    </div>
     {% if settings.stop %}
     <div class="stop">
       <p>Expiry is stopped for safety. {{ settings.stop.expired }} photos have expired, with unmarked photos kept for {{ settings.stop.days }} days.</p>

@@ -1,11 +1,13 @@
 """The grid at `/`: visits with their photos, filtered, sorted and paged."""
 
+import json
 import math
 import re
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
 
 from .. import keep, redact, status
+from ..ai import service as ai
 
 PAGE_SIZE = 60
 NOT_IDENTIFIED = "_none"
@@ -133,7 +135,7 @@ def find_visits(db, flt, tz, keep_days, now) -> list:
             pairs = _effective(answers.get(key, []), r["verdict"])
             counted = r["verdict"] == "species" or (r["verdict"] is None and bool(r["is_bird"]))
             first = sorted((sp, sex) for src, sp, sex in answers.get(key, []) if src == "birdfy")
-            visits[key] = {"id": r["id"], "corrected": r["verdict"] is not None,
+            visits[key] = {"key": key, "id": r["id"], "corrected": r["verdict"] is not None,
                            "original": species_label(first, bool(r["is_bird"])),
                            "ts": r["ts_utc"], "feeder": r["name"] or r["public_id"], "photos": [],
                            "pairs": pairs, "counted": counted, "expires": None,
@@ -152,6 +154,27 @@ def find_visits(db, flt, tz, keep_days, now) -> list:
     return found
 
 
+def ai_card(db, v) -> dict:
+    """What the page says about AI for one visit: a waiting or failed check, and the newest
+    finished suggestion with who made it."""
+    check, done = ai.latest(db, v["key"])
+    failed = check is not None and check["status"] == "failed"
+    card = {"busy": bool(check and check["status"] in ("queued", "running")),
+            "failed": (check["error"] or "no reason was given") if failed else None,
+            "suggestion": None}
+    if done is not None:
+        data = json.loads(done["result_json"])
+        pairs = sorted({(b["species"], "" if b["sex"] == "unknown" else b["sex"])
+                        for b in data["birds"]})
+        card["suggestion"] = {
+            "check": done["id"], "provider": done["provider"], "model": done["model"],
+            "label": species_label(pairs, not data["no_bird"]),
+            "birds": [{**b, "percent": round(b["confidence"] * 100)} for b in data["birds"]],
+            "accepted": v["corrected"] and v["counted"] == (not data["no_bird"])
+            and (data["no_bird"] or v["pairs"] == pairs)}
+    return card
+
+
 def build(service, query) -> dict:
     """Everything the grid template shows."""
     db, s, tz = service.db, service.settings, service.tz
@@ -162,6 +185,10 @@ def build(service, query) -> dict:
     found = find_visits(db, flt, tz, s.keep_unmarked_days, now)
     pages = max(1, math.ceil(len(found) / PAGE_SIZE))
     flt["page"] = min(flt["page"], pages)
+    shown = found[(flt["page"] - 1) * PAGE_SIZE:flt["page"] * PAGE_SIZE]
+    ai_on = ai.help_on(service)
+    for v in shown:
+        v["ai"] = ai_card(db, v) if ai_on else None
     st = status.get_status(db, s.collection_interval)
     last = (datetime.fromtimestamp(st.last_success, tz).strftime("%Y-%m-%d %H:%M")
             if st.last_success else None)
@@ -169,7 +196,7 @@ def build(service, query) -> dict:
     return {
         "flt": flt, "feeders": feeders, "species_options": species_options(db), "kept_options": KEPT,
         "sort_options": SORTS, "not_identified": NOT_IDENTIFIED, "not_a_bird": NOT_A_BIRD,
-        "visits": found[(flt["page"] - 1) * PAGE_SIZE:flt["page"] * PAGE_SIZE],
+        "visits": shown, "ai_on": ai_on,
         "total": len(found), "pages": pages, "filtered": filtered,
         "any_photos": bool(db.execute(
             "SELECT 1 FROM photo WHERE status = 'saved' AND deleted_at IS NULL LIMIT 1"
