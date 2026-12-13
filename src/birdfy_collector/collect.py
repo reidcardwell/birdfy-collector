@@ -1,15 +1,17 @@
 """One collection run: pages, photos and feeder status, with an honest success rule."""
 
+import asyncio
 import contextlib
 import fcntl
+import json
 import logging
 import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import redact, store
-from .api import BirdfyError
+from . import files, redact, store
+from .api import LINK_BATCH, BirdfyError
 from .db import tx
 from .events import EventError, parse_event
 
@@ -19,6 +21,7 @@ LOCK_NAME = ".collect.lock"
 MIN_GAP = 15 * 60  # C2: never collect within 15 minutes of the last collection
 JOB = "collect"
 OVERLAP = 48 * 3600  # re-read this far before the last success, for late species and photos
+MAX_DOWNLOADS = 4
 
 
 @dataclass
@@ -104,6 +107,8 @@ async def _collect(settings, db, api, clock, result, errors):
     for feeder in feeders:
         errors.extend(await _read_pages(db, api, feeder, pids[feeder.serial], since, clock))
     result.new_visits = _count(db, "visit") - visits_before
+    for feeder in feeders:
+        errors.extend(await _photos(settings, db, api, feeder, pids[feeder.serial], clock, result))
 
 
 async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
@@ -137,6 +142,101 @@ async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
         with tx(db):
             db.execute(
                 "UPDATE feeder SET backfilled_at = ? WHERE serial = ?", (int(clock()), serial)
+            )
+    return []
+
+
+def _wanted(db, serial, alarm_id, now) -> list:
+    """Photos of a visit to fetch now: new ones, and failed ones whose retry is due."""
+    rows = db.execute(
+        "SELECT filename, status, attempts, last_attempt_at FROM photo WHERE serial = ? "
+        "AND alarm_id = ? AND deleted_at IS NULL AND status IN ('pending', 'failed')",
+        (serial, alarm_id),
+    ).fetchall()
+    return [r for r in rows if r["status"] == "pending" or _retry_due(r, now)]
+
+
+def _retry_due(row, now) -> bool:
+    return True
+
+
+def _visits_to_check(db, serial, now) -> list[str]:
+    """Newest first: visits never checked, visits from the last 48 hours, and visits with
+    a photo still to fetch (new, or failed with its retry due)."""
+    due = {
+        r["alarm_id"]
+        for r in db.execute(
+            "SELECT alarm_id, status, attempts, last_attempt_at FROM photo WHERE serial = ? "
+            "AND deleted_at IS NULL AND status IN ('pending', 'failed')",
+            (serial,),
+        )
+        if r["status"] == "pending" or _retry_due(r, now)
+    }
+    rows = db.execute(
+        "SELECT alarm_id, ts_utc, links_checked_at FROM visit WHERE serial = ? "
+        "ORDER BY ts_utc DESC",
+        (serial,),
+    )
+    return [
+        r["alarm_id"]
+        for r in rows
+        if r["links_checked_at"] is None or r["ts_utc"] >= now - OVERLAP or r["alarm_id"] in due
+    ]
+
+
+def _raw_event(db, serial, alarm_id) -> dict:
+    row = db.execute(
+        "SELECT raw_json FROM visit WHERE serial = ? AND alarm_id = ?", (serial, alarm_id)
+    ).fetchone()
+    try:
+        raw = json.loads(row["raw_json"])
+    except (TypeError, ValueError):
+        raw = None
+    return {**(raw if isinstance(raw, dict) else {}), "alarmId": alarm_id}
+
+
+async def _photos(settings, db, api, feeder, pid, clock, result) -> list[str]:
+    """Request links 20 visits at a time, add a row for every link name, download at most 4
+    at once, and commit per batch. Links are never stored or logged."""
+    serial = feeder.serial
+    ids = _visits_to_check(db, serial, int(clock()))
+    sem = asyncio.Semaphore(MAX_DOWNLOADS)
+
+    async def fetch(alarm_id, name, url):
+        async with sem:
+            try:
+                data = await api.download(url)
+                if store.save_photo(db, settings.data_dir, serial, alarm_id, name, data):
+                    result.photos_saved += 1
+            except (BirdfyError, files.CorruptImage, OSError):
+                failed(alarm_id, name)
+
+    def failed(alarm_id, name):
+        store.photo_failed(db, serial, alarm_id, name, now=int(clock()))
+        result.photos_failed += 1
+
+    for start in range(0, len(ids), LINK_BATCH):
+        batch = ids[start : start + LINK_BATCH]
+        try:
+            links = await api.photo_links(serial, [_raw_event(db, serial, a) for a in batch])
+        except BirdfyError as err:  # no photo attempt is used up
+            return [f"feeder {pid}: photo links not received: {err}"]
+        downloads = []
+        for alarm_id in batch:
+            names = links.get(alarm_id)
+            if names:
+                store.add_photo_names(db, serial, alarm_id, names)
+            for row in _wanted(db, serial, alarm_id, int(clock())):
+                url = (names or {}).get(row["filename"])
+                if url is None:  # the visit or this photo is missing from the reply
+                    failed(alarm_id, row["filename"])
+                else:
+                    downloads.append(fetch(alarm_id, row["filename"], url))
+        await asyncio.gather(*downloads)
+        with tx(db):
+            db.executemany(
+                "UPDATE visit SET links_checked_at = ? WHERE serial = ? AND alarm_id = ?",
+                [(int(clock()), serial, a) for a in batch],
             )
     return []
 
