@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="{{ base }}static/app.css">
+{% endblock %}
+{% block main %}
+<section class="banner{% if error %} bad{% endif %}" role="status">
+  {% if error %}<p class="error">Last error: {{ error }}</p>{% endif %}
+  <p>{% if last_collection %}Last collection: {{ last_collection }}{% else %}No collection has finished yet.{% endif %}</p>
+</section>
+
+<form class="filters" method="get" action="{{ base }}">
+  <label>Feeder
+    <select name="feeder">
+      <option value="">All feeders</option>
+      {% for f in feeders %}<option value="{{ f.public_id }}"{% if f.public_id == flt.feeder %} selected{% endif %}>{{ f.label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Species
+    <select name="species">
+      <option value="">All species</option>
+      <option value="{{ not_identified }}"{% if flt.species == not_identified %} selected{% endif %}>Not identified</option>
+      <option value="{{ not_a_bird }}"{% if flt.species == not_a_bird %} selected{% endif %}>Not a bird</option>
+      {% for name in species_options %}<option value="{{ name }}"{% if name == flt.species %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>From <input type="date" name="from" value="{{ flt.start.isoformat() if flt.start else '' }}"></label>
+  <label>To <input type="date" name="to" value="{{ flt.end.isoformat() if flt.end else '' }}"></label>
+  <label>Show
+    <select name="kept">
+      {% for value, text in kept_options.items() %}<option value="{{ value }}"{% if value == flt.kept %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Order
+    <select name="sort">
+      {% for value, text in sort_options.items() %}<option value="{{ value }}"{% if value == flt.sort %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">Apply</button>
+  {% if filtered %}<a class="button" href="{{ base }}">Clear filters</a>{% endif %}
+</form>
+
+{% if not visits %}
+<section class="empty">
+  {% if not any_photos %}
+  <h2>No photos yet</h2>
+  <p>Photos appear here once a collection has saved them. The first collection can take a while.</p>
+  {% else %}
+  <h2>Nothing matches</h2>
+  <p>No visits fit these filters.</p>
+  <p><a class="button" href="{{ base }}">Clear filters</a></p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% for v in visits %}
+<article class="visit">
+  <header>
+    <h2>{{ v.when }}</h2>
+    <p>{{ v.species }} · {{ v.feeder }}</p>
+  </header>
+  <ul class="thumbs">
+    {% for p in v.photos %}
+    <li>
+      <a href="{{ base }}view/{{ p.id }}">
+        <img src="{{ base }}thumb/{{ p.id }}" loading="lazy" alt="Photo {{ loop.index }} of the {{ v.when }} visit">
+        <span class="tag{% if p.kept %} kept{% endif %}">{{ p.label }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</article>
+{% endfor %}
+
+{% if pages > 1 %}
+<nav class="pages" aria-label="Pages">
+  {% if flt.page > 1 %}<a class="button" href="{{ base }}{% if prev_query %}?{{ prev_query }}{% endif %}">Newer</a>{% endif %}
+  <span>Page {{ flt.page }} of {{ pages }} · {{ total }} visits</span>
+  {% if flt.page < pages %}<a class="button" href="{{ base }}?{{ next_query }}">Older</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ base }}static/app.js" defer></script>
+<script src="{{ base }}static/filters.js" defer></script>
+{% endblock %}
