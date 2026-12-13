@@ -1,0 +1,45 @@
+blueprint:
+  name: Birdfy Collector has stopped
+  description: >
+    Sends one notification when the collector's last successful collection is more than a chosen
+    number of hours old, or has no value. It compares times, so a Home Assistant restart does not
+    reset it. The short wait only keeps a restart from setting it off.
+  domain: automation
+  input:
+    last_collection:
+      name: Last collection sensor
+      description: The collector's "Last collection" sensor.
+      default: sensor.birdfy_collector_last_collection
+      selector:
+        entity:
+          domain: sensor
+    max_age_hours:
+      name: Hours without a collection
+      description: Notify when the last collection is older than this.
+      default: 24
+      selector:
+        number:
+          min: 1
+          max: 720
+          unit_of_measurement: h
+          mode: box
+    notify:
+      name: Notification
+      description: What to run to notify you, for example a notify action for your phone.
+      selector:
+        action: {}
+
+mode: single
+
+trigger_variables:
+  sensor: !input last_collection
+  max_hours: !input max_age_hours
+
+triggers:
+  - trigger: template
+    value_template: >
+      {% set last = as_datetime(states(sensor), none) %}
+      {{ last is none or (now() - last).total_seconds() > max_hours * 3600 }}
+    for: "00:05:00"
+
+actions: !input notify
