@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import files, redact, store
-from .api import LINK_BATCH, BirdfyError
+from .api import LINK_BATCH, BirdfyError, StatusNotAllowed, StatusUnsupported
 from .db import tx
 from .events import EventError, parse_event
 
@@ -118,6 +118,37 @@ async def _collect(settings, db, api, clock, result, errors):
                 await _photos(settings, db, api, feeder, pids[feeder.serial], clock, result)
             )
     errors.extend(_stale_failures(db, int(clock())))
+    for feeder in feeders:  # last, and never an error: see _read_status
+        await _read_status(db, api, feeder, pids[feeder.serial], clock)
+
+
+_STATUS_STATES = ((StatusNotAllowed, "not_allowed"), (StatusUnsupported, "unsupported"))
+
+
+async def _read_status(db, api, feeder, pid, clock) -> None:
+    """One status read per feeder. A refusal, a failure or an unsupported model is recorded
+    as the feeder's state, stores no row, and is logged once when the state changes."""
+    serial = feeder.serial
+    before = db.execute(
+        "SELECT status_state FROM feeder WHERE serial = ?", (serial,)
+    ).fetchone()[0]
+    try:
+        status = await api.feeder_status(feeder)
+    except BirdfyError as err:
+        state = next((s for kind, s in _STATUS_STATES if isinstance(err, kind)), "unavailable")
+        store.feeder_status_failed(db, serial, state, now=int(clock()))
+    else:
+        state = "ok"
+        store.save_feeder_status(
+            db, serial, int(clock()), status.battery, _flag(status.charging),
+            status.wifi_signal, _flag(status.connected), now=int(clock()),
+        )
+    if state != before and not (before is None and state == "ok"):
+        log.warning("Feeder %s status is now: %s", pid, state)
+
+
+def _flag(value) -> int | None:
+    return None if value is None else int(value)
 
 
 async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
