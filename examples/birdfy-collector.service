@@ -1,0 +1,20 @@
+# A systemd user unit. Copy to ~/.config/systemd/user/birdfy-collector.service, fill in the
+# placeholders, then: systemctl --user daemon-reload && systemctl --user enable --now birdfy-collector
+# (loginctl enable-linger <user> keeps it running when you are logged out.)
+[Unit]
+Description=Birdfy Collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# The settings and secrets, one KEY=value per line, for example BIRDFY_COLLECTOR_BIRDFY_EMAIL=...
+# Keep this file readable by you only (chmod 600).
+EnvironmentFile=%h/birdfy/birdfy-collector.env
+ExecStart=/path/to/birdfy-collector serve
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target
