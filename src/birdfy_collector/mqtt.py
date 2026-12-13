@@ -25,6 +25,7 @@ MAX_COMMAND = 256
 LIMIT = 255  # the longest state Home Assistant accepts
 COMMAND = re.compile(rf"{BASE}/([0-9a-f]{{8}})/keep/set")
 COMMAND_FILTER = f"{BASE}/+/keep/set"
+LINK = re.compile(r"https?://\S*")
 MALFORMED = "Malformed command"
 NONE = "{{ 'None' if value_json.%s is none else value_json.%s }}"
 
@@ -114,7 +115,7 @@ def discovery(db, serials=()) -> list:
 
 
 def _hide(text, serials) -> str:
-    text = redact.redact(text)
+    text = LINK.sub("[link]", redact.redact(text))
     for serial in serials:
         text = text.replace(serial, "feeder")
     return text
