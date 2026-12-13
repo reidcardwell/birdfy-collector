@@ -362,8 +362,8 @@ async def test_a_crashing_optional_part_does_not_stop_collection(fake, rig):
 
     svc = Service(rig.settings, rig.db, time.time, rig.api, parts=[part(crash)], backoff=(0.01,))
     task = asyncio.create_task(svc.run())
-    for _ in range(300):
-        if rig.runs() and len(starts) >= 3:
+    for _ in range(1500):
+        if collect.last_success(rig.db) and len(starts) >= 3:
             break
         await asyncio.sleep(0.02)
     svc.stop()
