@@ -227,6 +227,37 @@ async def test_unreadable_events_are_saved_and_do_not_block_the_backfill(fake, r
     assert rig.count("visit") == 3 and rig.count("unreadable_event") == 0
 
 
+@pytest.mark.parametrize("total, bad, status", [
+    (8, 8, "error"), (8, 5, "error"), (8, 4, "ok"), (2, 2, "error"), (2, 1, "ok"),
+])
+async def test_a_changed_format_is_an_error_but_odd_events_are_not(fake, rig, total, bad, status):
+    """The newest events all unreadable means nothing new is collected: that must not look
+    healthy, even while older events still parse."""
+    events = fake.add_feeder(S1, events=total)  # newest first
+    for e in events[:bad]:
+        e["when"] = e.pop("alertTime")
+    result = await rig.run(T0)
+    assert result.status == status
+    assert (collect.last_success(rig.db) is None) == (status == "error")
+    assert rig.count("visit") == total - bad and rig.count("unreadable_event") == bad
+
+
+async def test_a_complete_copy_replaces_the_unreadable_one(fake, rig):
+    events = fake.add_feeder(S1, events=3)
+    good = events[1]["alertTime"]
+    events[1]["alertTime"] = None
+    await rig.run(T0)
+    events[1]["labelMask"] = 99  # still unreadable, and changed: the same event, not another
+    await rig.run(T0 + HOUR)
+    assert rig.count("unreadable_event") == 1
+    events[1]["alertTime"] = good
+    assert (await rig.run(T0 + 2 * HOUR)).status == "ok"
+    assert rig.count("visit") == 3 and rig.count("unreadable_event") == 0
+    events[1]["alertTime"] = None  # a worse copy of a known visit changes nothing
+    await rig.run(T0 + 3 * HOUR)
+    assert rig.count("visit") == 3 and rig.count("unreadable_event") == 0
+
+
 # --- repeat runs and the lock ---
 
 

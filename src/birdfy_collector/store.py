@@ -85,6 +85,9 @@ def store_event(conn, serial: str, raw: dict, replace: bool = True):
     ev = parse_event(raw)
     visit = (serial, ev.alarm_id)
     with tx(conn):
+        # An earlier copy that could not be read is out of date now.
+        conn.execute("DELETE FROM unreadable_event WHERE serial = ? AND digest = ?",
+                     (serial, _unreadable_key(raw)))
         exists = conn.execute(
             "SELECT 1 FROM visit WHERE serial = ? AND alarm_id = ?", visit
         ).fetchone()
@@ -110,13 +113,25 @@ def store_event(conn, serial: str, raw: dict, replace: bool = True):
     return visit
 
 
+def _unreadable_key(raw) -> str:
+    """One event, one row: by its alarm id when that is usable, otherwise by its content."""
+    alarm_id = (raw.get("alarmId") or raw.get("id")) if isinstance(raw, dict) else None
+    text = f"id:{alarm_id}" if valid_alarm_id(alarm_id) else json.dumps(raw, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def save_unreadable(conn, serial: str, raw, reason: str, now: int) -> None:
-    """Keep an event that cannot be parsed exactly as it came, once."""
-    text = json.dumps(raw, sort_keys=True)
+    """Keep an event that cannot be parsed as it last came, unless it is already a visit."""
+    alarm_id = (raw.get("alarmId") or raw.get("id")) if isinstance(raw, dict) else None
+    if valid_alarm_id(alarm_id) and conn.execute(
+        "SELECT 1 FROM visit WHERE serial = ? AND alarm_id = ?", (serial, alarm_id)
+    ).fetchone():
+        return
     conn.execute(
-        "INSERT OR IGNORE INTO unreadable_event (serial, digest, raw_json, reason, first_seen) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (serial, hashlib.sha256(text.encode()).hexdigest(), text, reason, now),
+        "INSERT INTO unreadable_event (serial, digest, raw_json, reason, first_seen) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT(serial, digest) DO UPDATE SET "
+        "raw_json = excluded.raw_json, reason = excluded.reason",
+        (serial, _unreadable_key(raw), json.dumps(raw), reason, now),
     )
 
 
