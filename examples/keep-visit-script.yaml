@@ -1,0 +1,45 @@
+# A Home Assistant script that keeps one exact visit. Paste it into scripts.yaml, or into the
+# script editor in YAML mode.
+#
+# Keep latest sends the word "latest", which means the newest visit the collector has stored. If
+# your dashboard shows a visit from another source, send that visit's own id instead, as below.
+#
+# Replace 0a1b2c3d with your feeder's public id: it is in the `command_topic` attribute of
+# sensor.birdfy_collector_backyard_last_keep (the topic is birdfy_collector/<public id>/keep/set).
+# Replace `backyard` with your feeder's slug.
+#
+# Call it with:  action: script.birdfy_keep_visit
+#                data: { event_id: "<the visit's event id>" }
+birdfy_keep_visit:
+  alias: Keep one Birdfy visit
+  mode: single
+  fields:
+    event_id:
+      description: The visit's event id, letters, digits, - and _ only, at most 64 characters.
+      example: 0001-alarm-0000
+      required: true
+  variables:
+    last_keep: sensor.birdfy_collector_backyard_last_keep
+    before: "{{ state_attr(last_keep, 'requested_at') }}"
+  sequence:
+    - action: mqtt.publish
+      data:
+        topic: birdfy_collector/0a1b2c3d/keep/set
+        payload: '{"event_id": "{{ event_id }}"}'
+    # The collector answers by updating the last Keep sensor for this event. If it has not
+    # answered within 30 seconds, say so.
+    - wait_template: >
+        {{ state_attr(last_keep, 'event_id') == event_id
+           and state_attr(last_keep, 'requested_at') != before }}
+      timeout: "00:00:30"
+      continue_on_timeout: true
+    - if:
+        - condition: template
+          value_template: "{{ not wait.completed }}"
+      then:
+        - action: persistent_notification.create
+          data:
+            title: Birdfy Keep got no answer
+            message: >
+              No answer from the collector within 30 seconds for visit {{ event_id }}.
+              Check that it is running (binary_sensor.birdfy_collector_photo_page).
