@@ -22,6 +22,7 @@ MIN_GAP = 15 * 60  # C2: never collect within 15 minutes of the last collection
 JOB = "collect"
 OVERLAP = 48 * 3600  # re-read this far before the last success, for late species and photos
 MAX_DOWNLOADS = 4
+GB = 1024**3
 RETRY_GAPS = (1, 1, 2, 4, 8, 10, 14, 15, 17)  # hours since the last attempt; 72 in all
 RETRY_TOLERANCE = 5 * 60
 
@@ -34,6 +35,7 @@ class Result:
     new_visits: int = 0
     photos_saved: int = 0
     photos_failed: int = 0
+    low_disk: bool = False
 
 
 def next_allowed(db) -> int:
@@ -110,7 +112,10 @@ async def _collect(settings, db, api, clock, result, errors):
         errors.extend(await _read_pages(db, api, feeder, pids[feeder.serial], since, clock))
     result.new_visits = _count(db, "visit") - visits_before
     for feeder in feeders:
-        errors.extend(await _photos(settings, db, api, feeder, pids[feeder.serial], clock, result))
+        if not result.low_disk:  # one message; the next run checks again
+            errors.extend(
+                await _photos(settings, db, api, feeder, pids[feeder.serial], clock, result)
+            )
 
 
 async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
@@ -224,6 +229,9 @@ async def _photos(settings, db, api, feeder, pid, clock, result) -> list[str]:
 
     for start in range(0, len(ids), LINK_BATCH):
         batch = ids[start : start + LINK_BATCH]
+        if message := _low_space(settings):  # C8: visits are stored, nothing is downloaded
+            result.low_disk = True
+            return [message]
         try:
             links = await api.photo_links(serial, [_raw_event(db, serial, a) for a in batch])
         except BirdfyError as err:  # no photo attempt is used up
@@ -246,6 +254,13 @@ async def _photos(settings, db, api, feeder, pid, clock, result) -> list[str]:
                 [(int(clock()), serial, a) for a in batch],
             )
     return []
+
+
+def _low_space(settings) -> str | None:
+    free, need = files.free_space(settings.data_dir), settings.min_free_gb * GB
+    if free >= need:
+        return None
+    return f"disk space is low: {free / GB:.1f} GB free, {settings.min_free_gb} GB required"
 
 
 def _unusable(pid, count) -> list[str]:
