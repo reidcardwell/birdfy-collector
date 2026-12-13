@@ -7,7 +7,7 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable --no-cache --no-build
+RUN uv sync --locked --no-dev --no-install-project --no-cache --no-build && uv sync --locked --no-dev --no-editable --no-cache
 
 FROM python:3.12-slim
 ARG BUILD_VERSION=0.1.0
