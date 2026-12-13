@@ -53,6 +53,21 @@ def upsert_feeder(conn, serial: str, name: str | None) -> str:
     return pid
 
 
+MODEL_KEY = "feeder_model:"
+
+
+def set_feeder_model(conn, public_id: str, model: str | None) -> None:
+    """Remember a feeder's model (not personal) for diagnostics, keyed by its public id."""
+    if not model:
+        return
+    with tx(conn):
+        conn.execute(
+            "INSERT INTO setting (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (MODEL_KEY + public_id, str(model)[:40]),
+        )
+
+
 def _public_id(conn, serial) -> str:
     row = conn.execute("SELECT public_id FROM feeder WHERE serial = ?", (serial,)).fetchone()
     if row is None:

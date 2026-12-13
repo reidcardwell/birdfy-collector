@@ -10,6 +10,7 @@ import aiohttp
 import paho.mqtt.client as paho
 
 from .. import redact
+from ..db import tx
 from ..mqtt import STATUS, Bridge
 
 log = logging.getLogger(__name__)
@@ -69,11 +70,27 @@ def make_client(broker):
     return client
 
 
+LINK_KEY = "mqtt_connected"
+
+
+def mark_link(service, up: bool) -> None:
+    """Record whether the broker is connected, for the diagnostics command to read."""
+    try:
+        with tx(service.db):
+            service.db.execute(
+                "INSERT INTO setting (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (LINK_KEY, "1" if up else "0"))
+    except Exception:
+        log.debug("the MQTT state could not be stored", exc_info=True)
+
+
 async def run(service) -> None:
     broker = await find_broker(service.settings)
     if broker is None:
         log.info("MQTT is off: no broker is configured")
         return
+    mark_link(service, False)
     loop = asyncio.get_running_loop()
     inbox: asyncio.Queue = asyncio.Queue()
     state = {"down": False}
@@ -92,6 +109,7 @@ async def run(service) -> None:
         post("connected")
 
     def on_fail(client, userdata, *args) -> None:
+        post("down")
         if not state["down"]:
             state["down"] = True
             log.warning("MQTT broker %s:%s is not reachable; will keep trying",
@@ -103,6 +121,7 @@ async def run(service) -> None:
     client = make_client(broker)
     client.will_set(STATUS, "offline", qos=1, retain=True)
     client.on_connect, client.on_connect_fail, client.on_message = on_connect, on_fail, on_message
+    client.on_disconnect = on_fail
     bridge = Bridge(service, client)
     changes = service.subscribe()
 
@@ -119,7 +138,10 @@ async def run(service) -> None:
         while True:
             kind, *rest = await inbox.get()
             try:
-                if kind == "connected":
+                if kind == "down":
+                    mark_link(service, False)
+                elif kind == "connected":
+                    mark_link(service, True)
                     log.info("MQTT connected to %s:%s", broker.host, broker.port)
                     bridge.connected()
                 elif kind == "message":
@@ -131,6 +153,7 @@ async def run(service) -> None:
     finally:
         forwarder.cancel()
         service.unsubscribe(changes)
+        mark_link(service, False)
         try:
             if client.is_connected():  # a clean disconnect does not fire the Last Will
                 client.publish(STATUS, "offline", qos=1, retain=True).wait_for_publish(2)
