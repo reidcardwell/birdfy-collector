@@ -110,6 +110,7 @@ async def _collect(settings, db, api, clock, result, errors):
     since, visits_before = last_success(db), _count(db, "visit")
     pids = {f.serial: store.upsert_feeder(db, f.serial, f.name) for f in feeders}
     for feeder in feeders:
+        store.set_feeder_model(db, pids[feeder.serial], feeder.model)
         errors.extend(await _read_pages(db, api, feeder, pids[feeder.serial], since, clock))
     result.new_visits = _count(db, "visit") - visits_before
     for feeder in feeders:
