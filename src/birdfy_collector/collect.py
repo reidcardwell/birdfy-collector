@@ -23,6 +23,7 @@ JOB = "collect"
 OVERLAP = 48 * 3600  # re-read this far before the last success, for late species and photos
 MAX_DOWNLOADS = 4
 GB = 1024**3
+STALE_AFTER = 24 * 3600
 RETRY_GAPS = (1, 1, 2, 4, 8, 10, 14, 15, 17)  # hours since the last attempt; 72 in all
 RETRY_TOLERANCE = 5 * 60
 
@@ -116,6 +117,7 @@ async def _collect(settings, db, api, clock, result, errors):
             errors.extend(
                 await _photos(settings, db, api, feeder, pids[feeder.serial], clock, result)
             )
+    errors.extend(_stale_failures(db, int(clock())))
 
 
 async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
@@ -151,6 +153,17 @@ async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
                 "UPDATE feeder SET backfilled_at = ? WHERE serial = ?", (int(clock()), serial)
             )
     return []
+
+
+def _stale_failures(db, now) -> list[str]:
+    """The success rule's last clause: a photo failing for more than 24 hours blocks success
+    until it is marked unavailable. Unavailable photos no longer count."""
+    count = db.execute(
+        "SELECT COUNT(*) FROM photo WHERE status = 'failed' AND deleted_at IS NULL "
+        "AND first_failed_at < ?",
+        (now - STALE_AFTER,),
+    ).fetchone()[0]
+    return [f"{count} photo(s) have been failing for more than 24 hours"] if count else []
 
 
 def _wanted(db, serial, alarm_id, now) -> list:
