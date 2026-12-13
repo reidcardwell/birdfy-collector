@@ -13,12 +13,14 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass
-from urllib.parse import urlsplit
+from dataclasses import dataclass, field
+from urllib.parse import quote, urlsplit
 
 import aiohttp
+from yarl import URL
 
 from . import redact
+from .ids import file_name, valid_alarm_id, valid_photo_name
 from .session import SessionStore
 
 log = logging.getLogger(__name__)
@@ -28,9 +30,14 @@ USER_AGENT = "Birdfy/1.19.2 (build 123960) NetvueSDK/1.6.1 Android/12"
 LOGIN_HOST = "localweb.nvts.co"
 CENTRAL_HOST = "centralapi.nvts.co"
 DEFAULT_REGION = "eu-central-1"
+VICOHOME_PRODUCTS = frozenset({"O01"})  # models whose status runs on VicoHome, not AWS IoT
 PRIMARY_DOMAIN = ".nvts.co"
 FALLBACK_DOMAIN = ".netvue.co"
 API_TIMEOUT = aiohttp.ClientTimeout(total=30)
+DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=60)
+MAX_PHOTO_BYTES = 25 * 1024 * 1024
+EVENT_PAGE_SIZE = 1000
+LINK_BATCH = 20
 
 _REGION = re.compile(r"[a-z]{2}(?:-[a-z]+)+-\d{1,2}")
 _BIRDFY_HOST = re.compile(r"(?:[a-z0-9-]+\.)+(?:nvts|netvue)\.co")
@@ -107,6 +114,62 @@ def _unwrap(data):
 
 def _fields(data) -> str:
     return ", ".join(sorted(map(str, data))[:30]) if isinstance(data, dict) else type(data).__name__
+
+
+def _picture_keys(value) -> list[str]:
+    if isinstance(value, str):
+        value = value.split(",")
+    return [p for p in value or [] if isinstance(p, str) and p]
+
+
+@dataclass(frozen=True)
+class Feeder:
+    """One device on the account. The serial and the AWS details stay out of repr()."""
+
+    serial: str = field(repr=False)
+    name: str
+    model: str | None
+    product_code: str | None = None
+    group_id: str | None = field(default=None, repr=False)
+    iot_endpoint: str | None = field(default=None, repr=False)
+    iot_region: str = DEFAULT_REGION
+    on_iot: bool = True
+    addx_serial: str | None = field(default=None, repr=False)
+    on_addx: bool = False
+
+    @property
+    def is_vicohome(self) -> bool:
+        """Models on the VicoHome platform, whose status is read another way."""
+        return bool(self.addx_serial) and (
+            self.on_addx or self.product_code in VICOHOME_PRODUCTS or not self.iot_endpoint
+        )
+
+    @classmethod
+    def from_api(cls, data) -> "Feeder":
+        if not isinstance(data, dict):
+            raise BirdfyReplyError("devices: an entry is not an object")
+        serial = data.get("serialNumber") or data.get("deviceSn") or data.get("sn")
+        addx = data.get("addxSn")
+        serial = serial or addx
+        if not isinstance(serial, (str, int)) or not str(serial):
+            raise BirdfyReplyError(f"devices: an entry has no serial; fields: {_fields(data)}")
+
+        def text(*keys):
+            value = next((data[k] for k in keys if data.get(k) not in (None, "")), None)
+            return str(value) if isinstance(value, (str, int)) else None
+
+        return cls(
+            serial=str(serial),
+            name=text("deviceName", "name") or "Birdfy",
+            model=text("model", "modelNo", "deviceModel", "productCode"),
+            product_code=text("productCode"),
+            group_id=text("groupId"),
+            iot_endpoint=text("iotEndpoint"),
+            iot_region=text("iotRegion", "region") or DEFAULT_REGION,
+            on_iot=data.get("onIot", True) is not False,
+            addx_serial=text("addxSn"),
+            on_addx=data.get("onAddx") is True,
+        )
 
 
 class BirdfyApi:
@@ -271,3 +334,110 @@ class BirdfyApi:
         if data.get("ret") not in (0, None):
             raise BirdfyReplyError(f"{what}: ret is not zero; fields: {_fields(data)}")
         return data
+
+    @staticmethod
+    def _need_list(data: dict, what: str, *keys: str) -> list:
+        for key in keys:
+            if isinstance(data.get(key), list):
+                return data[key]
+        raise BirdfyReplyError(f"{what}: no {' or '.join(keys)} list; fields: {_fields(data)}")
+
+    # --- read calls ---
+
+    async def feeders(self) -> list[Feeder]:
+        body = await self._call("GET", "local", "/v1/devices/v3")
+        data = self._reply(body, "devices")
+        items = self._need_list(data, "devices", "devices", "deviceList")
+        feeders = [Feeder.from_api(item) for item in items]
+        for feeder in feeders:
+            redact.register(feeder.serial)
+        return feeders
+
+    async def event_pages(self, serial: str):
+        """Pages of raw events, newest first, following `startKey` to the end."""
+        redact.register(serial)
+        sent: list[str] = []
+        while True:
+            params = {"limit": EVENT_PAGE_SIZE, "ignoreAiLabels": "false", "reverse": 1}
+            if sent:
+                params["startKey"] = sent[-1]
+            body = await self._call("GET", "api", f"/devices/{quote(serial, safe='')}/events",
+                                    params)
+            data = self._reply(body, "events")
+            events = self._need_list(data, "events", "events")
+            if not all(isinstance(e, dict) for e in events):
+                raise BirdfyReplyError("events: an entry is not an object")
+            yield events
+            key = data.get("startKey")
+            if key in (None, ""):
+                return
+            if not isinstance(key, (str, int)) or isinstance(key, bool):
+                raise BirdfyReplyError("events: startKey is not text or a number")
+            key = str(key)
+            if sent and key == sent[-1]:
+                return
+            if key in sent:
+                raise BirdfyReplyError("events: startKey went back to an older page")
+            sent.append(key)
+
+    async def photo_links(self, serial: str, raw_events: list[dict]) -> dict[str, dict[str, str]]:
+        """Links for up to 20 visits: {alarm_id: {file_name: url}}. Never store or log them."""
+        if len(raw_events) > LINK_BATCH:
+            raise ValueError(f"at most {LINK_BATCH} visits per call")
+        redact.register(serial)
+        if not all(valid_alarm_id(e.get("alarmId")) for e in raw_events):
+            raise ValueError("every visit needs a valid alarmId")
+        wanted = {e["alarmId"] for e in raw_events}
+        request = {
+            "eventList": [
+                {
+                    "serialnumber": serial,
+                    "alarmId": e["alarmId"],
+                    "dataGroup": ["pic"],
+                    "pic": e.get("pic") or "",
+                    "pictureList": _picture_keys(e.get("pictureList")),
+                    "type": e.get("type", 50),
+                    **({"labelMask": e["labelMask"]} if e.get("labelMask") is not None else {}),
+                }
+                for e in raw_events
+            ]
+        }
+        body = await self._call("POST", "central", "/event/downloadLink", json_body=request)
+        data = self._reply(body, "downloadLink")
+        links: dict[str, dict[str, str]] = {}
+        for item in self._need_list(data, "downloadLink", "eventList"):
+            alarm_id = str(item.get("alarmId")) if isinstance(item, dict) else ""
+            if not valid_alarm_id(alarm_id):
+                raise BirdfyReplyError("downloadLink: an entry has no usable alarmId")
+            if alarm_id not in wanted:
+                continue
+            pics = item.get("picList") or []
+            if not isinstance(pics, list):
+                raise BirdfyReplyError("downloadLink: picList is not a list")
+            names = links.setdefault(alarm_id, {})
+            for url in pics:
+                if not isinstance(url, str) or not url:
+                    raise BirdfyReplyError("downloadLink: a picList entry is not a link")
+                name = file_name(url)
+                if not valid_photo_name(name):
+                    raise BirdfyReplyError("downloadLink: a picList entry has an unusable name")
+                names.setdefault(name, url)
+        return links
+
+    async def download(self, url: str) -> bytes:
+        """One photo. No Birdfy headers go with it; the link itself is the credential."""
+        try:
+            async with self._http.get(URL(url, encoded=True), timeout=DOWNLOAD_TIMEOUT) as resp:
+                if resp.status != 200:
+                    raise BirdfyError(f"HTTP {resp.status} from the photo host")
+                if (resp.content_length or 0) > MAX_PHOTO_BYTES:
+                    raise BirdfyError("Photo is larger than the limit")
+                chunks, size = [], 0
+                async for chunk in resp.content.iter_chunked(65536):
+                    size += len(chunk)
+                    if size > MAX_PHOTO_BYTES:
+                        raise BirdfyError("Photo is larger than the limit")
+                    chunks.append(chunk)
+                return b"".join(chunks)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise BirdfyError(f"Photo download failed: {type(err).__name__}") from None
