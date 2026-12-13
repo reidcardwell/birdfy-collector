@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+/.claude/
+
+# Data and secrets never belong in this repo
+*.db
+*.db-*
+*.env
+session.json
+/photos/
+/thumbs/
+/data/
