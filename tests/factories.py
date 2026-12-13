@@ -21,7 +21,10 @@ def jpeg_bytes(color=(120, 160, 90), size=(16, 9)):
 def raw_event(alarm_id="alarm-0001", alert_ms=1700000000000, pic=None, labels=("House Finch (male)",),
               type_=1, label_mask=0, ai_status=2, **extra):
     objects = [{"desc": d, "track": i + 1, "confidence": 90} for i, d in enumerate(labels)]
-    description = json.dumps({"aiLabels": {"0": [{"name": "bird", "objects": objects}]}})
+    # The shape Birdfy sends: label groups by video frame, and where the recording is stored.
+    description = json.dumps({"aiLabels": {"0": [{"name": "bird", "objects": objects}]},
+                              "recordDir": f"test-video:dir/{alarm_id}/",
+                              "aiRecordDir": f"test-pic:dir/{alarm_id}/"})
     event = {
         "alarmId": alarm_id,
         "alertTime": alert_ms,

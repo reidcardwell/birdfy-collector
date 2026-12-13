@@ -463,3 +463,15 @@ async def test_secrets_are_registered_for_redaction(fake, make_api):
         f"{fake.token} {PASSWORD_HASH} {SERIAL} {fake.user_id} " + " ".join(fake.sts_keys.values()))
     for secret in (fake.token, PASSWORD_HASH, SERIAL, *fake.sts_keys.values()):
         assert secret not in line
+
+
+async def test_link_request_says_where_the_recording_is(fake, make_api):
+    """Birdfy answers without any photo when these fields are missing."""
+    events = fake.add_feeder(SERIAL2, events=2, photos_per_event=3)
+    events[1]["description"] = "not json"
+    links = await make_api(saved_token=True).photo_links(SERIAL2, events)
+    sent = fake.link_bodies[-1]["eventList"]
+    details = json.loads(events[0]["description"])
+    assert sent[0]["recordDir"] == details["recordDir"]
+    assert sent[0]["aiRecordDir"] == details["aiRecordDir"]
+    assert [len(links[e["alarmId"]]) for e in events] == [3, 0]

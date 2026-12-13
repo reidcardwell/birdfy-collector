@@ -217,6 +217,21 @@ def _sigv4_headers(netloc, path, region, keys, now=None) -> dict[str, str]:
     }
 
 
+def _record_fields(event) -> dict[str, str]:
+    """Where the visit's recording is stored, from its description. Without these the link
+    reply names the visit but carries no photos."""
+    description = event.get("description")
+    if isinstance(description, str):
+        try:
+            description = json.loads(description)
+        except ValueError:
+            return {}
+    if not isinstance(description, dict):
+        return {}
+    return {k: description[k] for k in ("recordDir", "recordUrl", "aiRecordDir")
+            if isinstance(description.get(k), str) and description[k]}
+
+
 def _picture_keys(value) -> list[str]:
     if isinstance(value, str):
         value = value.split(",")
@@ -503,6 +518,7 @@ class BirdfyApi:
                     "pictureList": _picture_keys(e.get("pictureList")),
                     "type": e.get("type", 50),
                     **({"labelMask": e["labelMask"]} if e.get("labelMask") is not None else {}),
+                    **_record_fields(e),
                 }
                 for e in raw_events
             ]

@@ -252,7 +252,9 @@ class FakeBirdfy:
             if feeder is None or alarm in self.omit_links or alarm not in feeder["photos"]:
                 continue
             names = feeder["photos"][alarm]
-            urls = [self.photo_url(n) for n in names]
+            # Like the real service: without these the visit is named but has no photos.
+            located = item.get("recordDir") and item.get("aiRecordDir")
+            urls = [self.photo_url(n) for n in names] if located else []
             if self.duplicate_main_link and urls:
                 urls.insert(0, urls[0])
             out.append({"alarmId": alarm, "picList": urls})
