@@ -10,8 +10,8 @@ import os
 
 import aiohttp
 import pytest
-from fake_birdfy import EMAIL, PASSWORD_HASH, FakeBirdfy, LocalResolver
 from factories import raw_event
+from fake_birdfy import EMAIL, PASSWORD_HASH, FakeBirdfy, LocalResolver
 
 from birdfy_collector import collect, db, files
 from birdfy_collector import settings as settings_mod
