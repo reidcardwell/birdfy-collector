@@ -1,0 +1,175 @@
+// Keep, selection, corrections and the safety-stop button. Every change goes through
+// pageFetch, updates the page in place, and shows an error when a request fails.
+(function () {
+  var box = document.getElementById("message");
+  var selecting = false;
+
+  function say(text, bad) {
+    box.textContent = text;
+    box.className = "message" + (bad ? " bad" : "");
+    box.setAttribute("role", bad ? "alert" : "status");
+    box.hidden = false;
+    box.focus();
+  }
+
+  function post(path, payload) {
+    return window.pageFetch("./actions/" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then(function (resp) {
+      return resp.json().catch(function () { return {}; }).then(function (data) {
+        if (!resp.ok) throw new Error(data.message || "The request failed (" + resp.status + ").");
+        return data;
+      });
+    }, function () {
+      throw new Error("Could not reach the server. Nothing was changed.");
+    });
+  }
+
+  function fail(err) { say(err.message, true); }
+
+  // --- Keep ---
+
+  function paint(states) {
+    Object.keys(states).forEach(function (id) {
+      var li = document.querySelector('li[data-photo="' + id + '"]');
+      if (!li) return;
+      var s = states[id], tag = li.querySelector(".tag"), btn = li.querySelector(".keep-photo");
+      li.dataset.kept = s.kept ? "1" : "0";
+      tag.textContent = s.label;
+      tag.classList.toggle("kept", s.kept);
+      btn.textContent = s.expired ? "Expired" : (s.kept ? "Remove Keep" : "Keep");
+      btn.disabled = !!s.expired;
+    });
+    document.querySelectorAll(".visit").forEach(function (visit) {
+      var lis = visit.querySelectorAll("li[data-photo]");
+      var all = lis.length > 0 && Array.prototype.every.call(lis, function (li) { return li.dataset.kept === "1"; });
+      visit.querySelector(".keep-visit").textContent = all ? "Remove Keep from visit" : "Keep visit";
+    });
+  }
+
+  function keep(payload) {
+    return post("keep", payload).then(function (d) { paint(d.photos); say(d.message); }, fail);
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("button");
+    if (!btn) return;
+    var li = btn.closest("li[data-photo]"), visit = btn.closest(".visit");
+    if (btn.classList.contains("keep-photo")) {
+      keep({ photos: [Number(li.dataset.photo)], keep: li.dataset.kept !== "1" });
+    } else if (btn.classList.contains("keep-visit")) {
+      var lis = visit.querySelectorAll("li[data-photo]");
+      var all = Array.prototype.every.call(lis, function (x) { return x.dataset.kept === "1"; });
+      keep({ visit: Number(visit.dataset.visit), keep: !all });
+    }
+  });
+
+  // --- selection mode ---
+
+  var toggle = document.getElementById("select-toggle"), bar = document.getElementById("selection");
+  var count = document.getElementById("selected-count");
+
+  function picked() {
+    return Array.prototype.map.call(document.querySelectorAll(".pick:checked"), function (c) {
+      return Number(c.closest("li").dataset.photo);
+    });
+  }
+
+  function refresh() { count.textContent = picked().length + " selected"; }
+
+  function mode(on) {
+    selecting = on;
+    toggle.setAttribute("aria-pressed", on ? "true" : "false");
+    toggle.textContent = on ? "Done selecting" : "Select photos";
+    bar.hidden = !on;
+    document.body.classList.toggle("selecting", on);
+    document.querySelectorAll(".pick").forEach(function (c) { c.hidden = !on; if (!on) c.checked = false; });
+    refresh();
+  }
+
+  if (toggle) {
+    toggle.addEventListener("click", function () { mode(!selecting); });
+    document.addEventListener("change", function (e) { if (e.target.classList.contains("pick")) refresh(); });
+    // While selecting, a tap on a photo picks it instead of opening it.
+    document.addEventListener("click", function (e) {
+      var link = e.target.closest(".thumbs a");
+      if (!selecting || !link) return;
+      e.preventDefault();
+      var c = link.closest("li").querySelector(".pick");
+      c.checked = !c.checked;
+      refresh();
+    });
+    bar.addEventListener("click", function (e) {
+      var kind = e.target.dataset.bulk;
+      if (!kind) return;
+      var ids = picked();
+      if (!ids.length) return say("Choose at least one photo first.", true);
+      if (ids.length > 500) return say("Choose at most 500 photos at a time.", true);
+      keep({ photos: ids, keep: kind === "keep" });
+    });
+  }
+
+  // --- corrections ---
+
+  function correct(visit, payload) {
+    payload.visit = Number(visit.dataset.visit);
+    return post("correct", payload).then(function (d) {
+      var line = visit.querySelector("header p:not(.original)");
+      var feeder = line.textContent.split(" · ").slice(1).join(" · ");
+      line.textContent = d.species + (feeder ? " · " + feeder : "");
+      var orig = visit.querySelector(".original");
+      orig.hidden = !d.corrected;
+      if (d.original !== null) orig.querySelector("span").textContent = d.original;
+      say(d.message);
+    }, fail);
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("button");
+    var form = btn && btn.closest(".correction");
+    if (!form) return;
+    var visit = form.closest(".visit");
+    if (btn.classList.contains("add-row")) {
+      var rows = form.querySelector(".rows");
+      var copy = rows.firstElementChild.cloneNode(true);
+      copy.querySelector("input").value = "";
+      rows.appendChild(copy);
+      copy.querySelector("input").focus();
+    } else if (btn.classList.contains("not-bird")) {
+      correct(visit, { mode: "not_bird" });
+    } else if (btn.classList.contains("use-birdfy")) {
+      correct(visit, { mode: "birdfy" });
+    }
+  });
+
+  document.addEventListener("submit", function (e) {
+    var form = e.target.closest(".correction");
+    if (!form) return;
+    e.preventDefault();
+    var list = [];
+    form.querySelectorAll(".row").forEach(function (row) {
+      var name = row.querySelector("input").value.trim();
+      if (name) list.push({ species: name, sex: row.querySelector("select").value });
+    });
+    if (!list.length) return say("Choose or type at least one species.", true);
+    correct(form.closest(".visit"), { mode: "species", species: list });
+  });
+
+  // --- safety stop ---
+
+  var del = document.getElementById("delete-expired");
+  if (del) {
+    del.addEventListener("click", function () {
+      var n = Number(del.dataset.count);
+      var ok = window.confirm("Delete " + n + " expired photos now? Unmarked photos are kept for " +
+        del.dataset.days + " days. Kept photos are never deleted. This cannot be undone.");
+      if (!ok) return;
+      post("delete-expired", { count: n }).then(function (d) {
+        say(d.message + " Reloading.");
+        window.setTimeout(function () { window.location.reload(); }, 1500);
+      }, fail);
+    });
+  }
+})();
