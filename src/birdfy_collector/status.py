@@ -16,6 +16,7 @@ class Status:
     backfill_complete: bool
     safety_stop: dict | None
     last_error: str  # "none" when both jobs last finished cleanly
+    unreadable: int  # events saved as received because they could not be read: a warning
 
 
 def backfill_complete(db) -> bool:
@@ -60,4 +61,5 @@ def get_status(db, interval_minutes) -> Status:
         backfill_complete(db),
         safety_stop(db),
         last_error(db),
+        db.execute("SELECT COUNT(*) FROM unreadable_event").fetchone()[0],
     )

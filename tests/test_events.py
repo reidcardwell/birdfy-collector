@@ -40,11 +40,11 @@ def test_auto_success_means_bird_even_without_species():
 
 
 def test_only_the_bird_group_is_read():
-    desc = {"aiLabels": [{"name": "squirrel", "objects": [{"desc": "Gray Squirrel"}]},
-                         {"name": "bird", "objects": [{"desc": "Blue Jay"}]}]}
+    desc = {"aiLabels": {"0": [{"name": "squirrel", "objects": [{"desc": "Gray Squirrel"}]},
+                               {"name": "bird", "objects": [{"desc": "Blue Jay"}]}]}}
     ev = parse_event(raw_event(description=json.dumps(desc)))
     assert ev.species == [("Blue Jay", "")]
-    desc = {"aiLabels": [{"name": "squirrel", "objects": [{"desc": "Gray Squirrel"}]}]}
+    desc = {"aiLabels": {"0": [{"name": "squirrel", "objects": [{"desc": "Gray Squirrel"}]}]}}
     assert parse_event(raw_event(description=json.dumps(desc))).species == []
 
 
@@ -62,3 +62,30 @@ def test_missing_time_and_id_raise():
         parse_event({"alarmId": "a1"})
     with pytest.raises(EventError):
         parse_event({"alertTime": 1700000000000})
+
+
+def test_every_frame_is_read_and_a_species_is_listed_once():
+    """The shape Birdfy really sends: label groups inside numbered video frames."""
+    def frame(*descs):
+        return [{"name": "bird", "objects": [{"desc": d, "track": 1, "confidence": 90} for d in descs]}]
+    desc = {"aiLabels": {"0": frame("House Finch (male)"),
+                         "12": frame("House Finch (male)", "Northern Cardinal (female)"),
+                         "30": frame("Bird")}}
+    ev = parse_event(raw_event(description=json.dumps(desc)))
+    assert ev.is_bird
+    assert ev.species == [("House Finch", "male"), ("Northern Cardinal", "female")]
+
+
+@pytest.mark.parametrize("when", [float("nan"), float("inf"), 0, -5, 10**18, True])
+def test_an_impossible_time_is_unreadable(when):
+    with pytest.raises(EventError):
+        parse_event(raw_event(alertTime=when))
+
+
+@pytest.mark.parametrize("labels", [
+    42, "x", [], {"0": 42}, {"0": [42]}, {"0": [{"name": "bird", "objects": 42}]},
+    {"0": [{"name": "bird", "objects": [42, {"desc": 7}]}]},
+])
+def test_odd_labels_mean_not_identified_and_never_crash(labels):
+    ev = parse_event(raw_event(description=json.dumps({"aiLabels": labels}), ai_status="auto_success"))
+    assert ev.is_bird and ev.species == []

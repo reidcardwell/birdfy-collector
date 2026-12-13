@@ -112,6 +112,7 @@ async def _collect(settings, db, api, clock, result, errors):
     for feeder in feeders:
         store.set_feeder_model(db, pids[feeder.serial], feeder.model)
         errors.extend(await _read_pages(db, api, feeder, pids[feeder.serial], clock))
+    store.retry_unreadable(db)  # after the pages, so a newer answer for a visit wins
     result.new_visits = _count(db, "visit") - visits_before
     for feeder in feeders:
         if not result.low_disk:  # one message; the next run checks again
@@ -169,8 +170,9 @@ async def _read_pages(db, api, feeder, pid, clock) -> list[str]:
                     for raw in events:
                         try:
                             ts = parse_event(raw).ts_utc
-                        except EventError:
+                        except EventError as err:
                             unusable += 1
+                            store.save_unreadable(db, serial, raw, str(err), started)
                             continue
                         store.store_event(db, serial, raw)
                         oldest = ts if oldest is None else min(oldest, ts)
@@ -333,7 +335,7 @@ def _low_space(settings) -> str | None:
 
 
 def _warn_unusable(pid, count) -> None:
-    """Events that cannot be parsed are skipped and logged, not an error: every page was
-    still read, so the read cutoff must advance."""
+    """Events that cannot be parsed are saved as received and logged, not an error: every page
+    was still read, so the read cutoff must advance. The page shows how many there are."""
     if count:
-        log.warning("feeder %s: %s event(s) in an unrecognized form were skipped", pid, count)
+        log.warning("feeder %s: %s event(s) in an unrecognized form were saved unread", pid, count)

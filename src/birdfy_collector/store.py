@@ -3,13 +3,14 @@
 A visit is identified by the pair (serial, alarm_id).
 """
 
+import hashlib
 import json
 import re
 import time
 
 from . import files
 from .db import tx
-from .events import parse_event
+from .events import EventError, parse_event
 from .ids import public_id as make_public_id
 from .ids import valid_alarm_id, valid_photo_name
 
@@ -107,6 +108,31 @@ def store_event(conn, serial: str, raw: dict, replace: bool = True):
         if ev.photo_name:
             add_photo_names(conn, serial, ev.alarm_id, [ev.photo_name])
     return visit
+
+
+def save_unreadable(conn, serial: str, raw, reason: str, now: int) -> None:
+    """Keep an event that cannot be parsed exactly as it came, once."""
+    text = json.dumps(raw, sort_keys=True)
+    conn.execute(
+        "INSERT OR IGNORE INTO unreadable_event (serial, digest, raw_json, reason, first_seen) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (serial, hashlib.sha256(text.encode()).hexdigest(), text, reason, now),
+    )
+
+
+def retry_unreadable(conn) -> int:
+    """Store the saved events this version can read. Returns how many are still unreadable."""
+    left = 0
+    for rowid, serial, text in conn.execute(
+        "SELECT rowid, serial, raw_json FROM unreadable_event"
+    ).fetchall():
+        try:
+            with tx(conn):
+                store_event(conn, serial, json.loads(text), replace=False)
+                conn.execute("DELETE FROM unreadable_event WHERE rowid = ?", (rowid,))
+        except EventError:
+            left += 1
+    return left
 
 
 def add_photo_names(conn, serial, alarm_id, names) -> int:

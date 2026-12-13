@@ -52,6 +52,14 @@ async def grid(aiohttp_client, tmp_path):
     svc.db.close()
 
 
+async def test_unreadable_events_are_a_warning_not_an_error(grid):
+    add_visit(grid.svc, "a1", T0)
+    assert "could not be read" not in await grid.get()
+    store.save_unreadable(grid.svc.db, SERIAL, {"alarmId": "a2"}, "no time", T0)
+    page = await grid.get()
+    assert "1 event from Birdfy could not be read" in page and "Last error" not in page
+
+
 def species_select(page):
     """The species filter only; the correction forms have their own list of names."""
     return re.search(r'<select name="species">.*?</select>', page, re.DOTALL).group(0)

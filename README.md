@@ -236,7 +236,9 @@ are untested.
   window is stored, answered at once, and applied by the next collection.
 - **Retries.** A photo that fails to download is tried again up to 10 times, spread over about
   3 days. After that it is marked unavailable. A run counts as successful only if every needed
-  page was read and no photo has been failing for more than 24 hours.
+  page was read and no photo has been failing for more than 24 hours. A single event
+  that cannot be read does not count as a failure: it is saved as received, and the page
+  shows a warning.
 - <a id="the-safety-stop"></a>**The 25% safety stop.** If more than 25% of your unmarked photos
   would expire in one run, nothing is deleted and an error is shown. That catches a wrong clock
   or a mistyped `keep_unmarked_days`. First check the clock, the time zone and that setting. If

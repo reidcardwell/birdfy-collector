@@ -232,7 +232,7 @@ def build(service, query) -> dict:
             "SELECT 1 FROM photo WHERE status = 'saved' AND deleted_at IS NULL LIMIT 1"
         ).fetchone()),
         "error": None if st.last_error == "none" else redact.redact(st.last_error),
-        "last_collection": last,
+        "unreadable": st.unreadable, "last_collection": last,
         "prev_query": query_string(flt, page=flt["page"] - 1),
         "next_query": query_string(flt, page=flt["page"] + 1),
     }

@@ -102,6 +102,9 @@ def _database(conn, settings):
         "state": "ok",
         "feeders": one("SELECT COUNT(*) FROM feeder"),
         "visits": one("SELECT COUNT(*) FROM visit"),
+        "visits_with_species": one(
+            "SELECT COUNT(DISTINCT serial || ' ' || alarm_id) FROM visit_species"),
+        "unreadable_events": one("SELECT COUNT(*) FROM unreadable_event"),
         "photos": {s: one("SELECT COUNT(*) FROM photo WHERE status = ?", s)
                    for s in PHOTO_STATES},
         "feeder_models": models,

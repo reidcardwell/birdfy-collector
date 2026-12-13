@@ -67,6 +67,14 @@ V1 = [
         finished_at INTEGER,
         FOREIGN KEY (serial, alarm_id) REFERENCES visit(serial, alarm_id)
     )""",
+    """CREATE TABLE unreadable_event (
+        serial TEXT NOT NULL REFERENCES feeder(serial),
+        digest TEXT NOT NULL,
+        raw_json TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        first_seen INTEGER NOT NULL,
+        PRIMARY KEY (serial, digest)
+    )""",
     "CREATE INDEX visit_by_time ON visit(ts_utc)",
     (
         "CREATE INDEX photo_saved ON photo(serial, alarm_id) "

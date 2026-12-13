@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import fcntl
 import itertools
+import json
 import logging
 import os
 
@@ -207,14 +208,23 @@ async def test_unrecognized_reply_is_an_error_not_an_empty_list(fake, rig, kind,
     assert S1 not in result.error
 
 
-async def test_unreadable_events_are_skipped_and_do_not_block_the_backfill(fake, rig, caplog):
+async def test_unreadable_events_are_saved_and_do_not_block_the_backfill(fake, rig, caplog):
     events = fake.add_feeder(S1, events=3)
+    good = events[1]["alertTime"]
     events[1]["alertTime"] = None
     result = await rig.run(T0)
     assert result.status == "ok" and result.error is None
     assert "unrecognized form" in caplog.text
     assert rig.count("visit") == 2 and rig.count("feeder", "backfilled_at IS NOT NULL") == 1
     assert collect.last_success(rig.db) is not None
+    assert json.loads(rig.one("SELECT raw_json FROM unreadable_event")) == events[1]
+    assert (await rig.run(T0 + HOUR)).status == "ok"
+    assert rig.count("unreadable_event") == 1  # seen again, kept once
+    # A later version that can read it turns the saved copy into a visit.
+    rig.db.execute("UPDATE unreadable_event SET raw_json = json_set(raw_json, '$.alertTime', ?)", (good,))
+    events.pop(1)
+    assert (await rig.run(T0 + 2 * HOUR)).status == "ok"
+    assert rig.count("visit") == 3 and rig.count("unreadable_event") == 0
 
 
 # --- repeat runs and the lock ---

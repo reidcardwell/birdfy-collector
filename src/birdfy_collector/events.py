@@ -1,12 +1,14 @@
 """Parse a raw Birdfy event into the fields the collector stores."""
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 
 from .ids import file_name, valid_alarm_id, valid_photo_name
 
 _NOT_IDENTIFIED = {"bird", "unknown", "unknown bird"}
+LATEST = 4102444800  # 2100-01-01: a later time is a broken one, and breaks date handling
 _SEX = re.compile(r"^(.*?)\s*\((male|female)\)$", re.IGNORECASE)
 
 
@@ -34,17 +36,21 @@ def split_label(label: str):
 
 
 def _labels(description) -> list:
+    """The (species, sex) pairs in `aiLabels`, which maps a video frame to its label groups:
+    {"0": [{"name": "bird", "objects": [{"desc": "House Finch (male)"}]}]}."""
     if isinstance(description, str):
         try:
             description = json.loads(description)
         except ValueError:
             return []
-    groups = description.get("aiLabels") if isinstance(description, dict) else None
+    frames = description.get("aiLabels") if isinstance(description, dict) else None
     out = []
-    for group in groups if isinstance(groups, list) else []:
+    for group in (g for groups in (frames.values() if isinstance(frames, dict) else [])
+                  if isinstance(groups, list) for g in groups):
         if not isinstance(group, dict) or group.get("name") != "bird":
             continue
-        for obj in group.get("objects") or []:
+        objects = group.get("objects")
+        for obj in objects if isinstance(objects, list) else []:
             if isinstance(obj, dict) and isinstance(obj.get("desc"), str):
                 pair = split_label(obj["desc"])
                 if pair and pair not in out:
@@ -55,12 +61,17 @@ def _labels(description) -> list:
 def _seconds(value) -> int:
     if isinstance(value, str) and value.strip().isdigit():
         value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise EventError(f"event time is missing or not a number: {value!r}")
-    return int(value / 1000) if value >= 1e11 else int(value)
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise EventError("event time is missing or not a number")
+    seconds = int(value // 1000) if value >= 1e11 else int(value)
+    if not 0 < seconds < LATEST:
+        raise EventError("event time is out of range")
+    return seconds
 
 
 def parse_event(raw: dict) -> ParsedEvent:
+    if not isinstance(raw, dict):
+        raise EventError("event is not an object")
     alarm_id = raw.get("alarmId") or raw.get("id")
     if not valid_alarm_id(alarm_id):
         raise EventError("event has a missing or invalid alarm id")
