@@ -113,17 +113,70 @@
 
   // --- corrections ---
 
+  function shown(visit, d) {
+    var line = visit.querySelector("header p:not(.original)");
+    var feeder = line.textContent.split(" · ").slice(1).join(" · ");
+    line.textContent = d.species + (feeder ? " · " + feeder : "");
+    var orig = visit.querySelector(".original");
+    orig.hidden = !d.corrected;
+    if (d.original !== null) orig.querySelector("span").textContent = d.original;
+    say(d.message);
+  }
+
   function correct(visit, payload) {
     payload.visit = Number(visit.dataset.visit);
-    return post("correct", payload).then(function (d) {
-      var line = visit.querySelector("header p:not(.original)");
-      var feeder = line.textContent.split(" · ").slice(1).join(" · ");
-      line.textContent = d.species + (feeder ? " · " + feeder : "");
-      var orig = visit.querySelector(".original");
-      orig.hidden = !d.corrected;
-      if (d.original !== null) orig.querySelector("span").textContent = d.original;
-      say(d.message);
-    }, fail);
+    return post("correct", payload).then(function (d) { shown(visit, d); }, fail);
+  }
+
+  // --- AI ---
+
+  function watch(visit) {
+    window.setTimeout(function () {
+      post("ai/status", { visit: Number(visit.dataset.visit) }).then(function (d) {
+        if (d.state === "queued" || d.state === "running") watch(visit);
+        else window.location.reload();
+      }, fail);
+    }, 3000);
+  }
+
+  document.querySelectorAll('.ai-box[data-busy="1"]').forEach(function (box) { watch(box.closest(".visit")); });
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("button");
+    if (!btn) return;
+    var visit = btn.closest(".visit");
+    if (btn.classList.contains("ask-ai")) {
+      post("ai/ask", { visit: Number(visit.dataset.visit) }).then(function (d) {
+        say(d.message);
+        btn.disabled = true;
+        watch(visit);
+      }, fail);
+    } else if (btn.classList.contains("accept-ai")) {
+      post("ai/accept", { visit: Number(visit.dataset.visit),
+        check: Number(btn.closest(".ai-suggestion").dataset.check) }).then(function (d) {
+        shown(visit, d);
+        btn.replaceWith(document.createTextNode("Accepted."));
+      }, fail);
+    }
+  });
+
+  document.querySelectorAll(".ai-switch").forEach(function (box) {
+    box.addEventListener("change", function () {
+      post("ai/switch", { switch: box.dataset.switch, on: box.checked }).then(function (d) {
+        say(d.message + " Reloading.");
+        window.setTimeout(function () { window.location.reload(); }, 800);
+      }, function (err) { box.checked = !box.checked; fail(err); });
+    });
+  });
+
+  var aiTest = document.getElementById("ai-test");
+  if (aiTest) {
+    aiTest.addEventListener("click", function () {
+      aiTest.disabled = true;
+      say("Sending the sample picture to the AI provider…");
+      post("ai/test", {}).then(function (d) { aiTest.disabled = false; say(d.message); },
+        function (err) { aiTest.disabled = false; fail(err); });
+    });
   }
 
   document.addEventListener("click", function (e) {

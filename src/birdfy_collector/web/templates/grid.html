@@ -86,7 +86,22 @@
     </li>
     {% endfor %}
   </ul>
+  {% if v.ai %}
+  <div class="ai-box" data-busy="{{ 1 if v.ai.busy else 0 }}">
+    {% if v.ai.busy %}<p class="ai-waiting">Waiting for the AI provider…</p>{% endif %}
+    {% if v.ai.failed %}<p class="ai-failed" role="alert">AI check failed: {{ v.ai.failed }}</p>{% endif %}
+    {% if v.ai.suggestion %}{% set sg = v.ai.suggestion %}
+    <div class="ai-suggestion" data-check="{{ sg.check }}">
+      <p>AI suggests: <strong>{{ sg.label }}</strong> <span class="muted">({{ sg.provider }}, {{ sg.model }})</span></p>
+      <ul>{% for b in sg.birds %}<li>{{ b.species }}{% if b.sex != 'unknown' %} ({{ b.sex }}){% endif %}, {{ b.percent }}% sure: {{ b.reasons }}</li>
+        {% endfor %}</ul>
+      {% if sg.accepted %}<p class="muted">Accepted.</p>{% else %}<button type="button" class="accept-ai">Accept suggestion</button>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
   <div class="visit-actions">
+    {% if v.ai and not v.ai.busy %}<button type="button" class="ask-ai">{{ 'Ask AI again' if v.ai.failed or v.ai.suggestion else 'Ask AI' }}</button>{% endif %}
     <button type="button" class="keep-visit">Keep visit</button>
     <details class="correct">
       <summary>Correct species</summary>
