@@ -22,6 +22,8 @@ MIN_GAP = 15 * 60  # C2: never collect within 15 minutes of the last collection
 JOB = "collect"
 OVERLAP = 48 * 3600  # re-read this far before the last success, for late species and photos
 MAX_DOWNLOADS = 4
+RETRY_GAPS = (1, 1, 2, 4, 8, 10, 14, 15, 17)  # hours since the last attempt; 72 in all
+RETRY_TOLERANCE = 5 * 60
 
 
 @dataclass
@@ -157,7 +159,12 @@ def _wanted(db, serial, alarm_id, now) -> list:
 
 
 def _retry_due(row, now) -> bool:
-    return True
+    """Whether the gap since the last attempt has passed (less a little tolerance, so an
+    hourly run is not just too early). The tenth failure makes a photo unavailable."""
+    if not row["attempts"] or row["last_attempt_at"] is None:
+        return True
+    gap = RETRY_GAPS[min(row["attempts"], len(RETRY_GAPS)) - 1] * 3600
+    return now >= row["last_attempt_at"] + gap - RETRY_TOLERANCE
 
 
 def _visits_to_check(db, serial, now) -> list[str]:
