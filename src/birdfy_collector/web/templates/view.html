@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="{{ base }}static/app.css">
+{% endblock %}
+{% block title %}{{ species }} · {{ when }}{% endblock %}
+{% block main %}
+<section class="viewer">
+  <header>
+    <h1>{{ species }}</h1>
+    <p>{{ when }} · photo {{ position }} of {{ count }} · {{ label }}</p>
+  </header>
+  <img class="full" src="{{ base }}photo/{{ id }}" alt="{{ species }}, {{ when }}">
+  <nav class="pages" aria-label="Photos of this visit">
+    {% if prev %}<a class="button" rel="prev" href="{{ base }}view/{{ prev }}">Previous</a>{% else %}<span class="button off">Previous</span>{% endif %}
+    <a class="button" href="{{ base }}">All visits</a>
+    {% if next %}<a class="button" rel="next" href="{{ base }}view/{{ next }}">Next</a>{% else %}<span class="button off">Next</span>{% endif %}
+  </nav>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ base }}static/app.js" defer></script>
+{% endblock %}

@@ -1,0 +1,30 @@
+/* Colors, type and form controls. Public in password mode, so the login page has styles. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f4; --panel: #ffffff; --text: #1d2420; --muted: #5a665f; --line: #d5dad4;
+  --accent: #2f6f4e; --accent-text: #ffffff; --bad: #a32020; --bad-bg: #fbe9e7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14181a; --panel: #1d2326; --text: #e6ebe8; --muted: #9aa8a0; --line: #333d38;
+    --accent: #5fb88a; --accent-text: #0c1410; --bad: #ff9a8f; --bad-bg: #3a1f1d;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: hidden; }
+a { color: var(--accent); }
+main { max-width: 72rem; margin: 0 auto; padding: 0.75rem; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  padding: 0.25rem 0.75rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 600; text-decoration: none; color: var(--text); min-height: 44px;
+  display: inline-flex; align-items: center; }
+label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; color: var(--muted); }
+input, select, button, .button { font: inherit; min-height: 44px; padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line); border-radius: 0.5rem; background: var(--panel); color: var(--text); }
+button, .button { display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  text-decoration: none; background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.button.off { opacity: 0.4; cursor: default; }
+.error { color: var(--bad); }
+.login { max-width: 22rem; margin: 3rem auto; display: flex; flex-direction: column; gap: 0.75rem; }
