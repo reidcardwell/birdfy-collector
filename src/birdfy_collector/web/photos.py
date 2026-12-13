@@ -43,7 +43,7 @@ def _image_type(path):
     try:
         with Image.open(path) as img:
             return Image.MIME.get(img.format)
-    except Exception:
+    except Exception:  # noqa: BLE001 - any decode failure means "not an image"
         return None
 
 
