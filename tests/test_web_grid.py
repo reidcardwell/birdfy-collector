@@ -35,7 +35,7 @@ class Grid:
     async def visits(self, query=""):
         """(time, species line) for each visit on the page, in order."""
         page = await self.get("/" + query)
-        found = re.findall(r'<article class="visit">\s*<header>\s*<h2>(.*?)</h2>\s*<p>(.*?)</p>',
+        found = re.findall(r'<article class="visit"[^>]*>\s*<header>\s*<h2>(.*?)</h2>\s*<p>(.*?)</p>',
                            page, re.DOTALL)
         return [(t, html.unescape(line)) for t, line in found]
 
@@ -50,6 +50,11 @@ async def grid(aiohttp_client, tmp_path):
     client = await aiohttp_client(create_app(svc))
     yield Grid(client, svc)
     svc.db.close()
+
+
+def species_select(page):
+    """The species filter only; the correction forms have their own list of names."""
+    return re.search(r'<select name="species">.*?</select>', page, re.DOTALL).group(0)
 
 
 def stamp(text, tz="UTC"):
@@ -109,7 +114,7 @@ async def test_species_filter_covers_named_not_identified_and_not_a_bird(grid):
     assert [v for _, v in await grid.visits("?species=_none")] == ["Not identified · Back Yard"]
     assert [v for _, v in await grid.visits("?species=_notbird")] == ["Not a bird · Back Yard"]
     assert await grid.visits("?species=Blue+Jay") == []
-    page = await grid.get()
+    page = species_select(await grid.get())
     assert '<option value="Northern Cardinal">' in page and '<option value="House Finch">' in page
     assert page.count('<option value="House Finch"') == 1  # the not-a-bird visit adds no entry
 
@@ -120,7 +125,7 @@ async def test_species_filter_follows_a_correction_not_birdfys_answer(grid):
     assert len(await grid.visits("?species=Purple+Finch")) == 1
     assert await grid.visits("?species=House+Finch") == []
     assert [v for _, v in await grid.visits()] == ["Purple Finch (male) · Back Yard"]
-    assert 'value="House Finch"' not in await grid.get()
+    assert 'value="House Finch"' not in species_select(await grid.get())
 
 
 async def test_kept_filter_shows_only_the_matching_photos(grid):

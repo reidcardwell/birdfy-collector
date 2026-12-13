@@ -59,6 +59,14 @@ def species_label(pairs, counted) -> str:
     return ", ".join(f"{sp} ({sex})" if sex else sp for sp, sex in pairs) or "Not identified"
 
 
+def photo_label(row, keep_days, now) -> str:
+    """The tag on one photo: days left, Kept or Unmarked."""
+    expires = keep.expires_at(row["ts_utc"], row, keep_days)
+    if expires is not None:
+        return days_left_label(math.ceil((expires - now) / keep.DAY))
+    return "Kept" if row["kept"] else "Unmarked"
+
+
 def days_left_label(days) -> str:
     return "Expires today" if days <= 0 else f"{days} day{'s' * (days != 1)} left"
 
@@ -124,17 +132,18 @@ def find_visits(db, flt, tz, keep_days, now) -> list:
         if key not in visits:
             pairs = _effective(answers.get(key, []), r["verdict"])
             counted = r["verdict"] == "species" or (r["verdict"] is None and bool(r["is_bird"]))
-            visits[key] = {"ts": r["ts_utc"], "feeder": r["name"] or r["public_id"], "photos": [],
+            first = sorted((sp, sex) for src, sp, sex in answers.get(key, []) if src == "birdfy")
+            visits[key] = {"id": r["id"], "corrected": r["verdict"] is not None,
+                           "original": species_label(first, bool(r["is_bird"])),
+                           "ts": r["ts_utc"], "feeder": r["name"] or r["public_id"], "photos": [],
                            "pairs": pairs, "counted": counted, "expires": None,
                            "when": datetime.fromtimestamp(r["ts_utc"], tz).strftime("%Y-%m-%d %H:%M")}
         expires = keep.expires_at(r["ts_utc"], r, keep_days)
         if expires is not None:
-            label = days_left_label(math.ceil((expires - now) / keep.DAY))
             v = visits[key]
             v["expires"] = expires if v["expires"] is None else min(v["expires"], expires)
-        else:
-            label = "Kept" if r["kept"] else "Unmarked"
-        visits[key]["photos"].append({"id": r["id"], "kept": bool(r["kept"]), "label": label})
+        visits[key]["photos"].append({"id": r["id"], "kept": bool(r["kept"]),
+                                      "label": photo_label(r, keep_days, now)})
     found = [v for v in visits.values() if _matches(flt["species"], v["pairs"], v["counted"])]
     if flt["sort"] == "expiring":
         found.sort(key=lambda v: (v["expires"] is None, v["expires"] or 0))

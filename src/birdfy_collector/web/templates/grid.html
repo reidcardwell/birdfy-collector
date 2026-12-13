@@ -2,6 +2,8 @@
 {% block head %}<link rel="stylesheet" href="{{ base }}static/app.css">
 {% endblock %}
 {% block main %}
+<div id="message" class="message" role="status" aria-live="polite" tabindex="-1" hidden></div>
+{% include "panels.html" %}
 <section class="banner{% if error %} bad{% endif %}" role="status">
   {% if error %}<p class="error">Last error: {{ error }}</p>{% endif %}
   <p>{% if last_collection %}Last collection: {{ last_collection }}{% else %}No collection has finished yet.{% endif %}</p>
@@ -42,6 +44,16 @@
   {% if filtered %}<a class="button" href="{{ base }}">Clear filters</a>{% endif %}
 </form>
 
+<div class="selectbar">
+  <button type="button" id="select-toggle" aria-pressed="false">Select photos</button>
+  <span id="selection" hidden>
+    <span id="selected-count" aria-live="polite">0 selected</span>
+    <button type="button" data-bulk="keep">Keep selected</button>
+    <button type="button" data-bulk="unkeep">Remove Keep</button>
+  </span>
+</div>
+<datalist id="seen-species">{% for name in species_options %}<option value="{{ name }}">{% endfor %}</datalist>
+
 {% if not visits %}
 <section class="empty">
   {% if not any_photos %}
@@ -56,21 +68,46 @@
 {% endif %}
 
 {% for v in visits %}
-<article class="visit">
+<article class="visit" data-visit="{{ v.id }}">
   <header>
     <h2>{{ v.when }}</h2>
     <p>{{ v.species }} · {{ v.feeder }}</p>
+    <p class="original"{% if not v.corrected %} hidden{% endif %}>Birdfy said: <span>{{ v.original }}</span></p>
   </header>
   <ul class="thumbs">
     {% for p in v.photos %}
-    <li>
+    <li data-photo="{{ p.id }}" data-kept="{{ 1 if p.kept else 0 }}">
+      <input type="checkbox" class="pick" aria-label="Select photo {{ loop.index }} of the {{ v.when }} visit" hidden>
       <a href="{{ base }}view/{{ p.id }}">
         <img src="{{ base }}thumb/{{ p.id }}" loading="lazy" alt="Photo {{ loop.index }} of the {{ v.when }} visit">
         <span class="tag{% if p.kept %} kept{% endif %}">{{ p.label }}</span>
       </a>
+      <button type="button" class="keep-photo" aria-label="{{ 'Remove Keep from' if p.kept else 'Keep' }} photo {{ loop.index }}">{{ 'Remove Keep' if p.kept else 'Keep' }}</button>
     </li>
     {% endfor %}
   </ul>
+  <div class="visit-actions">
+    <button type="button" class="keep-visit">Keep visit</button>
+    <details class="correct">
+      <summary>Correct species</summary>
+      <form class="correction">
+        <div class="rows">
+          <div class="row">
+            <label>Species <input type="text" name="species" list="seen-species" maxlength="80" autocomplete="off"></label>
+            <label>Sex
+              <select name="sex"><option value="">Not stated</option><option value="male">Male</option><option value="female">Female</option></select>
+            </label>
+          </div>
+        </div>
+        <div class="buttons">
+          <button type="button" class="add-row">Add another species</button>
+          <button type="submit">Save correction</button>
+          <button type="button" class="not-bird">Not a bird</button>
+          <button type="button" class="use-birdfy">Use Birdfy's answer</button>
+        </div>
+      </form>
+    </details>
+  </div>
 </article>
 {% endfor %}
 
@@ -84,4 +121,5 @@
 {% endblock %}
 {% block scripts %}<script src="{{ base }}static/app.js" defer></script>
 <script src="{{ base }}static/filters.js" defer></script>
+<script src="{{ base }}static/actions.js" defer></script>
 {% endblock %}

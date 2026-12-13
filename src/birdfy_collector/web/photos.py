@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import math
 from datetime import datetime
 
 from aiohttp import web
@@ -65,13 +64,18 @@ async def view(request):
         "SELECT id FROM photo WHERE serial = ? AND alarm_id = ? AND status = 'saved' "
         "AND deleted_at IS NULL ORDER BY COALESCE(shot_ts, 0), id", visit)]
     at = ids.index(row["id"])
-    expires = keep.expires_at(row["ts_utc"], row, service.settings.keep_unmarked_days)
-    if expires is not None:
-        label = grid.days_left_label(math.ceil((expires - service.clock()) / keep.DAY))
-    else:
-        label = "Kept" if row["kept"] else "Unmarked"
+    label = grid.photo_label(row, service.settings.keep_unmarked_days, service.clock())
+    meta = service.db.execute(
+        "SELECT verdict, is_bird FROM visit WHERE serial = ? AND alarm_id = ?", visit).fetchone()
+    original = None
+    if meta["verdict"] is not None:
+        birdfy = sorted((r[0], r[1]) for r in service.db.execute(
+            "SELECT species, sex FROM visit_species WHERE serial = ? AND alarm_id = ? "
+            "AND source = 'birdfy'", visit))
+        original = grid.species_label(birdfy, bool(meta["is_bird"]))
     return render(
         request, "view.html", id=row["id"], position=at + 1, count=len(ids), label=label,
+        original=original,
         prev=ids[at - 1] if at else None, next=ids[at + 1] if at + 1 < len(ids) else None,
         when=datetime.fromtimestamp(row["ts_utc"], service.tz).strftime("%Y-%m-%d %H:%M"),
         species=grid.species_label(store.effective_species(service.db, visit),
