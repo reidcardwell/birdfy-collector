@@ -44,6 +44,14 @@ def _path(data_dir, row, kept):
 # --- 1. finish interrupted moves -----------------------------------------------------
 
 
+def _present(path) -> bool:
+    """A zero-length file is a write that never reached the disk: treat it as missing."""
+    try:
+        return path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def finish_moves(conn, data_dir, now) -> list:
     """Put every live saved photo in the folder its flag names. A file missing from both
     folders sends the photo back to pending (a recent visit) or to unavailable."""
@@ -59,13 +67,13 @@ def finish_moves(conn, data_dir, now) -> list:
                     continue
                 want = bool(row["kept"])
                 dest, other = _path(data_dir, row, want), _path(data_dir, row, not want)
-                if dest.exists():
+                if _present(dest):
                     continue
-                if other.exists():
+                if _present(other):
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(other, dest)
                     continue
-                if dest.exists():  # moved by a Keep between the two checks
+                if _present(dest):  # moved by a Keep between the two checks
                     continue
                 if want:
                     missing_kept.append(pid)

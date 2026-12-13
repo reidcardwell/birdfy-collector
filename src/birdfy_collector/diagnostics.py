@@ -43,7 +43,7 @@ def settings_report(settings) -> dict:
         if spec.key in NOT_SHOWN:
             continue
         value = settings.values.get(spec.key)
-        if spec.key in PLAIN or spec.key == "time_zone":
+        if spec.key in PLAIN:
             out[spec.key] = value
         else:  # secrets, the email, addresses, header names and values, the origin
             out[spec.key] = "set" if value not in (None, "", False) else "not set"
@@ -83,7 +83,7 @@ def _database(conn, settings):
 
     names = {settings.values.get("birdfy_email") or ""}
     for r in conn.execute("SELECT serial, public_id, name FROM feeder"):
-        names.update((r["serial"], r["name"] or ""))
+        names.update((r["serial"], r["public_id"], r["name"] or ""))
     names.discard("")
     models: dict = {}
     for r in conn.execute(

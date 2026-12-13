@@ -197,7 +197,7 @@ Every setting can be given as an environment variable. Secrets can also be given
 | `page_access` | `BIRDFY_COLLECTOR_PAGE_ACCESS` | — | no | How the photo page checks who is asking: `ingress`, `password` or `proxy-header`. Required to run `serve`; the App always uses `ingress`. |
 | `page_password` | `BIRDFY_COLLECTOR_PAGE_PASSWORD` | — | no | The page password. Required when `page_access` is `password`. Secret. |
 | `proxy_header_name` | `BIRDFY_COLLECTOR_PROXY_HEADER_NAME` | — | no | Name of the header your proxy sets. Required for `proxy-header`. |
-| `proxy_header_value` | `BIRDFY_COLLECTOR_PROXY_HEADER_VALUE` | — | no | The value that header must carry. Required for `proxy-header`. |
+| `proxy_header_value` | `BIRDFY_COLLECTOR_PROXY_HEADER_VALUE` | — | no | The value that header must carry. Required for `proxy-header`. Secret. |
 | `page_origin` | `BIRDFY_COLLECTOR_PAGE_ORIGIN` | — | no | Public address of the page, such as `https://birdfy.example.com`. Required for `proxy-header`; writes are accepted only from this origin. |
 | `listen_address` | `BIRDFY_COLLECTOR_LISTEN_ADDRESS` | — | no | Address the page listens on. When unset: `127.0.0.1` for `proxy-header`, otherwise `0.0.0.0`. |
 | `listen_port` | `BIRDFY_COLLECTOR_LISTEN_PORT` | `8099` | no | Port the page listens on. |

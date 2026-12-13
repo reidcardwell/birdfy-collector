@@ -26,7 +26,7 @@ def security_headers(mode):
     return {
         "Content-Security-Policy": csp,
         "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
+        "Referrer-Policy": "same-origin",
         "Cache-Control": "private",
     }
 
@@ -43,13 +43,14 @@ async def login_form(request):
 
 async def login(request):
     gate, address = request.app["access"], access_mod.peer(request)
+    form = await request.post()  # read the body first: no await between the limit and the check
     wait = gate.retry_after(address)
     if wait:
         response = render(request, "login.html", status=429,
                           message="Too many attempts. Try again later.")
         response.headers["Retry-After"] = str(wait)
         return response
-    given = (await request.post()).get("password", "")
+    given = form.get("password", "")
     if not isinstance(given, str) or not gate.password_ok(address, given):
         return render(request, "login.html", status=401, message="That password is not right.")
     response = web.HTTPSeeOther("./")

@@ -45,8 +45,8 @@ configuration:
     name: AI service key
     description: The API key for the AI service.
   ai_daily_limit:
-    name: Most AI calls per day
-    description: A cap on AI calls each day, to keep costs down. 0 stops all AI calls.
+    name: Most automatic AI calls per day
+    description: A cap on automatic AI checks each day, to keep costs down. 0 stops them. Checks you start with Ask AI are not counted.
   log_level:
     name: Log detail
     description: How much the App writes to its log. Use debug only when hunting a problem.

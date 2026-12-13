@@ -5,6 +5,7 @@ import re
 
 _ALARM = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _PHOTO = re.compile(r"[A-Za-z0-9._-]{1,200}")
+PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
 
 def valid_alarm_id(value) -> bool:
@@ -12,7 +13,9 @@ def valid_alarm_id(value) -> bool:
 
 
 def valid_photo_name(value) -> bool:
-    return isinstance(value, str) and not value.startswith(".") and _PHOTO.fullmatch(value) is not None
+    return (isinstance(value, str) and not value.startswith(".")
+            and _PHOTO.fullmatch(value) is not None
+            and value.lower().endswith(PHOTO_EXTENSIONS))
 
 
 def file_name(key_or_url: str) -> str:

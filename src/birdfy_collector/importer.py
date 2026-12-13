@@ -9,11 +9,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import files, store
+from .collect import LOCK_NAME  # the one lock file, shared with the collection
 from .events import parse_event
 from .ids import public_id as make_public_id
 from .ids import valid_alarm_id, valid_photo_name
 
-LOCK_NAME = "collect.lock"
 EVENTS_FILE = "events.jsonl"
 
 

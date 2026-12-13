@@ -45,7 +45,10 @@
     document.querySelectorAll(".visit").forEach(function (visit) {
       var lis = visit.querySelectorAll("li[data-photo]");
       var all = lis.length > 0 && Array.prototype.every.call(lis, function (li) { return li.dataset.kept === "1"; });
-      visit.querySelector(".keep-visit").textContent = all ? "Remove Keep from visit" : "Keep visit";
+      var kv = visit.querySelector(".keep-visit");
+      if (kv.dataset.filtered === "1") all = false;
+      kv.dataset.allKept = all ? "1" : "0";
+      kv.textContent = all ? "Remove Keep from visit" : "Keep visit";
     });
   }
 
@@ -60,9 +63,7 @@
     if (btn.classList.contains("keep-photo")) {
       keep({ photos: [Number(li.dataset.photo)], keep: li.dataset.kept !== "1" });
     } else if (btn.classList.contains("keep-visit")) {
-      var lis = visit.querySelectorAll("li[data-photo]");
-      var all = Array.prototype.every.call(lis, function (x) { return x.dataset.kept === "1"; });
-      keep({ visit: Number(visit.dataset.visit), keep: !all });
+      keep({ visit: Number(visit.dataset.visit), keep: btn.dataset.allKept !== "1" });
     }
   });
 

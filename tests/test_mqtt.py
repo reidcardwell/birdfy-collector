@@ -356,7 +356,8 @@ async def test_app_mode_asks_the_supervisor_for_the_broker(rig, aiohttp_server, 
     assert await part.find_broker(rig.settings) == part.Broker("core-mosquitto", 8883, "u", "p", True)
     assert seen["auth"] == "Bearer token-for-tests"
     monkeypatch.setattr(part, "SUPERVISOR_URL", f"http://127.0.0.1:{server.port}/error")
-    assert await part.find_broker(rig.settings) is None
+    with pytest.raises(RuntimeError):
+        await part.find_broker(rig.settings)
     rig.settings.values["mqtt_host"] = "mine.test"  # an explicit host wins over the supervisor
     assert (await part.find_broker(rig.settings)).host == "mine.test"
 

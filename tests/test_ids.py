@@ -18,11 +18,11 @@ def test_invalid_alarm_ids(v):
 
 def test_photo_names():
     assert ids.valid_photo_name(photo_name())
-    assert ids.valid_photo_name("A" * 200)
+    assert ids.valid_photo_name("A" * 196 + ".jpg")
 
 
-@pytest.mark.parametrize("v", ["", "..", ".hidden", "../a.jpg", "a/b.jpg", "a\\b.jpg", "A" * 201,
-                               "a.jpg\n"])
+@pytest.mark.parametrize("v", ["", "..", ".hidden", "../a.jpg", "a/b.jpg", "a\\b.jpg", "A" * 197 + ".jpg",
+                               "a.jpg\n", "x.html", "x.js", "x.svg", "noext"])
 def test_invalid_photo_names(v):
     assert not ids.valid_photo_name(v)
 

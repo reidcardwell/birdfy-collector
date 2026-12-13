@@ -631,3 +631,49 @@ async def test_command_while_another_run_holds_the_lock_exits_0_without_contact(
         os.close(fd)
     assert code == 0 and "another collection is running" in out.out
     assert fake.requests == [] and rig.count("run") == 0 and rig.count("visit") == 0
+
+
+# --- review fixes: one bad visit, an absent feeder ---
+
+
+async def test_one_malformed_visit_does_not_block_the_others(fake, rig):
+    from birdfy_collector.api import BirdfyReplyError
+
+    fake.add_feeder(S1, events=3, photos_per_event=2)
+    bad, real = alarms(fake, S1)[0], rig.api.photo_links
+
+    async def links(serial, raws):
+        if any(r["alarmId"] == bad for r in raws):
+            raise BirdfyReplyError("downloadLink: a picList entry has an unusable name")
+        return await real(serial, raws)
+
+    rig.api.photo_links = links
+    result = await rig.run(T0)
+    assert result.status == "error" and "unusable form" in result.error
+    assert rig.count("photo", "status = 'saved'") == 4 and len(rig.photo_files()) == 4
+    assert rig.count("visit", "links_checked_at IS NOT NULL") == 3
+
+
+async def test_failed_photos_of_an_absent_feeder_do_not_block_success(fake, rig):
+    fake.add_feeder(S1, events=1, photos_per_event=1)
+    fake.add_feeder(S2, events=1, photos_per_event=1)
+    fake.truncate_photos = True
+    assert (await rig.run(T0)).photos_failed == 2
+    del fake.feeders[S2]
+    fake.truncate_photos = False
+    result = await rig.run(T0 + 30 * HOUR)
+    assert result.status == "ok", result.error
+    assert rig.count("photo", f"serial = '{S2}' AND status = 'failed'") == 1
+
+
+async def test_each_feeder_keeps_its_own_last_full_read(fake, rig):
+    fake.add_feeder(S1, events=1, photos_per_event=1)
+    fake.add_feeder(S2, events=1, photos_per_event=1)
+    assert (await rig.run(T0)).status == "ok"
+    saved = fake.feeders.pop(S2)
+    assert (await rig.run(T0 + 100 * HOUR)).status == "ok"
+    q = "SELECT backfilled_at FROM feeder WHERE serial = ?"
+    assert rig.one(q, S1) == T0 + 100 * HOUR and rig.one(q, S2) == T0
+    fake.feeders[S2] = saved
+    assert (await rig.run(T0 + 200 * HOUR)).status == "ok"
+    assert rig.one(q, S2) == T0 + 200 * HOUR

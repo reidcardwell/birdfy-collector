@@ -287,6 +287,15 @@ def test_running_collection_blocks_the_import(tmp_path, data_dir, conn, do_impor
     assert count(conn, "visit") == 0 and runs(conn) == []
 
 
+def test_import_and_collection_share_one_lock(data_dir, conn):
+    from birdfy_collector import collect
+
+    assert importer.LOCK_NAME == collect.LOCK_NAME
+    with importer.collection_lock(data_dir):
+        result = asyncio.run(collect.run_collection(SimpleNamespace(data_dir=data_dir), conn, None))
+    assert result.status == "busy"
+
+
 def test_import_run_is_not_a_collection(tmp_path, data_dir, conn, do_import):
     add_feeder(conn)
     assert do_import(build_copy(tmp_path))[0] == 0

@@ -147,11 +147,21 @@ def save_photo(conn, data_dir, serial, alarm_id, name, data: bytes):
     path = files.photo_path(data_dir, _public_id(conn, serial), alarm_id, name, kept)
     files.write_photo(path, data)
     with tx(conn):
+        cur = _photo_row(conn, serial, alarm_id, name)
+        now_kept = bool(cur["kept"] or cur["keep_all"])
         conn.execute(
             "UPDATE photo SET status = 'saved', kept = ?, attempts = 0, first_failed_at = NULL, "
             "last_attempt_at = NULL WHERE id = ?",
-            (int(kept), row["id"]),
+            (int(now_kept), row["id"]),
         )
+        if now_kept != kept:
+            # A Keep committed while the file was being written; move it to match.
+            pid = _public_id(conn, serial)
+            try:
+                files.move_photo(data_dir, pid, alarm_id, name, now_kept)
+            except FileNotFoundError:
+                pass
+            path = files.photo_path(data_dir, pid, alarm_id, name, now_kept)
     return path
 
 

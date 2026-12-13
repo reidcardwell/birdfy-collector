@@ -102,7 +102,8 @@
   {% endif %}
   <div class="visit-actions">
     {% if v.ai and not v.ai.busy %}<button type="button" class="ask-ai">{{ 'Ask AI again' if v.ai.failed or v.ai.suggestion else 'Ask AI' }}</button>{% endif %}
-    <button type="button" class="keep-visit">Keep visit</button>
+    {% set all_kept = (not flt.kept) and v.photos and (v.photos | rejectattr('kept') | list | length == 0) %}
+    <button type="button" class="keep-visit" data-all-kept="{{ 1 if all_kept else 0 }}" data-filtered="{{ 1 if flt.kept else 0 }}">{{ 'Remove Keep from visit' if all_kept else 'Keep visit' }}</button>
     <details class="correct">
       <summary>Correct species</summary>
       <form class="correction">

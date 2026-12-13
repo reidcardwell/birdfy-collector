@@ -9,6 +9,8 @@ import json
 from aiohttp import web
 
 from .. import keep, maintain, status, store
+from ..db import tx as db_tx
+from ..service import MAINTAIN_JOB
 from . import grid, panels
 
 MAX_SELECTION = 500
@@ -187,6 +189,14 @@ async def delete_expired_route(request):
                       "Nothing was deleted. Reload the page and check it again.", 409)
     result = maintain.delete_expired(service.db, service.settings.data_dir,
                                      service.settings.keep_unmarked_days, now=now, force=True)
+    # A finished maintain run replaces the stop as the last error. It keeps the previous
+    # run's start time so the nightly run is not treated as already done.
+    with db_tx(service.db):
+        service.db.execute(
+            "INSERT INTO run (job, started, finished, error) VALUES (?, "
+            "(SELECT started FROM run WHERE job = ? ORDER BY id DESC LIMIT 1), ?, ?)",
+            (MAINTAIN_JOB, MAINTAIN_JOB, now, "; ".join(result.errors) or None),
+        )
     service.publish("maintained")
     text = f"Deleted {plural(result.deleted, 'expired photo')}."
     if result.errors:

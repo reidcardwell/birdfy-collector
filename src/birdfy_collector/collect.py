@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import files, redact, store
-from .api import LINK_BATCH, BirdfyError, StatusNotAllowed, StatusUnsupported
+from .api import LINK_BATCH, BirdfyError, BirdfyReplyError, StatusNotAllowed, StatusUnsupported
 from .db import tx
 from .events import EventError, parse_event
 
@@ -107,18 +107,18 @@ async def _collect(settings, db, api, clock, result, errors):
         errors.append("the account has no feeders")
         return
     result.feeders = len(feeders)
-    since, visits_before = last_success(db), _count(db, "visit")
+    visits_before = _count(db, "visit")
     pids = {f.serial: store.upsert_feeder(db, f.serial, f.name) for f in feeders}
     for feeder in feeders:
         store.set_feeder_model(db, pids[feeder.serial], feeder.model)
-        errors.extend(await _read_pages(db, api, feeder, pids[feeder.serial], since, clock))
+        errors.extend(await _read_pages(db, api, feeder, pids[feeder.serial], clock))
     result.new_visits = _count(db, "visit") - visits_before
     for feeder in feeders:
         if not result.low_disk:  # one message; the next run checks again
             errors.extend(
                 await _photos(settings, db, api, feeder, pids[feeder.serial], clock, result)
             )
-    errors.extend(_stale_failures(db, int(clock())))
+    errors.extend(_stale_failures(db, list(pids), int(clock())))
     for feeder in feeders:  # last, and never an error: see _read_status
         await _read_status(db, api, feeder, pids[feeder.serial], clock)
 
@@ -152,13 +152,14 @@ def _flag(value) -> int | None:
     return None if value is None else int(value)
 
 
-async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
+async def _read_pages(db, api, feeder, pid, clock) -> list[str]:
     """Read one feeder's pages newest first, committing each page as it is stored. Stops
-    after the page that reaches 48 hours before the last success, unless the feeder has
+    after the page that reaches 48 hours before this feeder's last full read, unless it has
     never been read in full. Returns the errors, named by the feeder's public id."""
     serial = feeder.serial
+    started = int(clock())
     done = db.execute("SELECT backfilled_at FROM feeder WHERE serial = ?", (serial,)).fetchone()[0]
-    cutoff = None if done is None or since is None else since - OVERLAP
+    cutoff = None if done is None else done - OVERLAP
     unusable = 0
     try:
         async with contextlib.aclosing(api.event_pages(serial)) as pages:
@@ -174,26 +175,31 @@ async def _read_pages(db, api, feeder, pid, since, clock) -> list[str]:
                         store.store_event(db, serial, raw)
                         oldest = ts if oldest is None else min(oldest, ts)
                 if cutoff is not None and oldest is not None and oldest <= cutoff:
+                    _mark_read(db, serial, started)
                     return _unusable(pid, unusable)
     except BirdfyError as err:
         return [f"feeder {pid}: events not fully read: {err}", *_unusable(pid, unusable)]
     if unusable:
         return _unusable(pid, unusable)
-    if done is None:  # only now has every page been read
-        with tx(db):
-            db.execute(
-                "UPDATE feeder SET backfilled_at = ? WHERE serial = ?", (int(clock()), serial)
-            )
+    _mark_read(db, serial, started)  # only now has every page been read
     return []
 
 
-def _stale_failures(db, now) -> list[str]:
+def _mark_read(db, serial, started) -> None:
+    """Record when this feeder was last read in full: the base of its next cutoff."""
+    with tx(db):
+        db.execute("UPDATE feeder SET backfilled_at = ? WHERE serial = ?", (started, serial))
+
+
+def _stale_failures(db, serials, now) -> list[str]:
     """The success rule's last clause: a photo failing for more than 24 hours blocks success
-    until it is marked unavailable. Unavailable photos no longer count."""
+    until it is marked unavailable. Unavailable photos no longer count. Only feeders on the
+    account in this run are counted, as only their photos are retried."""
+    marks = ",".join("?" * len(serials))
     count = db.execute(
         "SELECT COUNT(*) FROM photo WHERE status = 'failed' AND deleted_at IS NULL "
-        "AND first_failed_at < ?",
-        (now - STALE_AFTER,),
+        f"AND first_failed_at < ? AND serial IN ({marks})",
+        (now - STALE_AFTER, *serials),
     ).fetchone()[0]
     return [f"{count} photo(s) have been failing for more than 24 hours"] if count else []
 
@@ -272,15 +278,32 @@ async def _photos(settings, db, api, feeder, pid, clock, result) -> list[str]:
         store.photo_failed(db, serial, alarm_id, name, now=int(clock()))
         result.photos_failed += 1
 
+    errors: list[str] = []
     for start in range(0, len(ids), LINK_BATCH):
         batch = ids[start : start + LINK_BATCH]
         if message := _low_space(settings):  # C8: visits are stored, nothing is downloaded
             result.low_disk = True
-            return [message]
+            return [*errors, message]
+        bad = 0
         try:
-            links = await api.photo_links(serial, [_raw_event(db, serial, a) for a in batch])
+            try:
+                links = await api.photo_links(serial, [_raw_event(db, serial, a) for a in batch])
+            except BirdfyReplyError as reply_err:
+                # ask visit by visit, so one malformed visit blocks no other
+                links = {}
+                for alarm_id in batch:
+                    try:
+                        links.update(
+                            await api.photo_links(serial, [_raw_event(db, serial, alarm_id)])
+                        )
+                    except BirdfyReplyError:
+                        bad += 1
+                if bad == len(batch):  # the whole reply is unusable: stop, no attempt is used up
+                    raise reply_err from None
         except BirdfyError as err:  # no photo attempt is used up
-            return [f"feeder {pid}: photo links not received: {err}"]
+            return [*errors, f"feeder {pid}: photo links not received: {err}"]
+        if bad:  # only these visits are at fault: their photos count an attempt below
+            errors.append(f"feeder {pid}: photo links for {bad} visit(s) in an unusable form")
         downloads = []
         for alarm_id in batch:
             names = links.get(alarm_id)
@@ -298,7 +321,7 @@ async def _photos(settings, db, api, feeder, pid, clock, result) -> list[str]:
                 "UPDATE visit SET links_checked_at = ? WHERE serial = ? AND alarm_id = ?",
                 [(int(clock()), serial, a) for a in batch],
             )
-    return []
+    return errors
 
 
 def _low_space(settings) -> str | None:

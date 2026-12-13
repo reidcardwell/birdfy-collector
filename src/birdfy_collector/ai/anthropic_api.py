@@ -39,4 +39,4 @@ class AnthropicAPI(Provider):
 
 
 def make(settings):
-    return AnthropicAPI(settings.ai_model, settings.ai_key, settings.ai_url)
+    return AnthropicAPI(settings.ai_model, settings.ai_key)

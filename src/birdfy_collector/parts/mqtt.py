@@ -30,8 +30,9 @@ class Broker:
     tls: bool = False
 
 
-async def supervisor_broker(token) -> Broker | None:
-    """The broker Home Assistant offers the App, or None when it answers with an error."""
+async def supervisor_broker(token) -> Broker:
+    """The broker Home Assistant offers the App. Raises when the lookup fails, so the
+    supervisor's backoff retries it (the broker App may register later)."""
     try:
         async with (
             aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http,
@@ -39,12 +40,12 @@ async def supervisor_broker(token) -> Broker | None:
         ):
             body = await resp.json(content_type=None)
             if resp.status != 200 or not isinstance(body, dict) or body.get("result") == "error":
-                return None
+                raise RuntimeError(f"the Supervisor has no MQTT service (HTTP {resp.status})")
         data = body["data"]
         broker = Broker(data["host"], int(data.get("port", 1883)), data.get("username"),
                         data.get("password"), bool(data.get("ssl")))
-    except (aiohttp.ClientError, TimeoutError, KeyError, TypeError, ValueError):
-        return None
+    except (aiohttp.ClientError, TimeoutError, KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"the Supervisor MQTT lookup failed: {exc!r}") from exc
     redact.register(broker.password)
     return broker
 

@@ -283,6 +283,23 @@ async def test_ten_failed_logins_in_fifteen_minutes_lock_the_address_out(make_si
     assert resp.status == 303
 
 
+async def test_login_bodies_held_open_cannot_dodge_the_limit(make_site):
+    site = await make_site("password")
+    release = asyncio.Event()
+
+    async def slow_body():
+        await release.wait()
+        yield b"password=wrong"
+
+    headers = {"Origin": site.origin, "Content-Type": "application/x-www-form-urlencoded"}
+    held = [asyncio.ensure_future(site.client.post("/login", data=slow_body(), headers=headers,
+                                                   allow_redirects=False)) for _ in range(15)]
+    await asyncio.sleep(0.2)  # every handler is now waiting on its body
+    release.set()
+    statuses = sorted(r.status for r in await asyncio.gather(*held))
+    assert statuses.count(401) == 10 and statuses.count(429) == 5
+
+
 async def test_nine_failures_do_not_lock_out(make_site):
     site = await make_site("password")
     headers = {"Origin": site.origin}
@@ -386,7 +403,8 @@ async def test_security_headers_on_every_response_and_framing_only_in_ingress(si
         assert "unsafe-inline" not in csp and "unsafe-eval" not in csp
         assert ("frame-ancestors" not in csp) == (site.mode == "ingress")
         assert h["X-Content-Type-Options"] == "nosniff"
-        assert h["Referrer-Policy"] == "no-referrer"
+        # "no-referrer" would make the login and logout form POSTs send Origin: null
+        assert h["Referrer-Policy"] == "same-origin"
         assert h["Cache-Control"] == "private"
         assert "X-Frame-Options" not in h
 

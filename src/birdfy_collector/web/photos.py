@@ -5,6 +5,7 @@ import logging
 from datetime import datetime
 
 from aiohttp import web
+from PIL import Image
 
 from .. import files, keep, store
 from . import grid
@@ -37,9 +38,24 @@ def _source(service, row):
     raise web.HTTPNotFound()
 
 
+def _image_type(path):
+    """Content type from the decoded image, never from the file name."""
+    try:
+        with Image.open(path) as img:
+            return Image.MIME.get(img.format)
+    except Exception:
+        return None
+
+
 async def photo(request):
     service = request.app["service"]
-    return web.FileResponse(_source(service, _row(service, request)))
+    path = _source(service, _row(service, request))
+    ctype = await asyncio.to_thread(_image_type, path)
+    if ctype is None or not ctype.startswith("image/"):
+        raise web.HTTPNotFound()
+    resp = web.FileResponse(path, headers={"Content-Security-Policy": "sandbox"})
+    resp.content_type = ctype
+    return resp
 
 
 async def thumb(request):

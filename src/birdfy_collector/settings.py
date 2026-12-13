@@ -38,7 +38,7 @@ SETTINGS = [
     Spec("page_access", str, None, False, False, "Page access: ingress, password or proxy-header."),
     Spec("page_password", str, None, True, False, "Password for page_access=password."),
     Spec("proxy_header_name", str, None, False, False, "Header a trusted proxy sets."),
-    Spec("proxy_header_value", str, None, False, False, "Value that header must carry."),
+    Spec("proxy_header_value", str, None, True, False, "Value that header must carry."),
     Spec("page_origin", str, None, False, False, "Public origin of the page, for proxy-header."),
     Spec("listen_address", str, None, False, False, "Address the page listens on."),
     Spec("listen_port", int, 8099, False, False, "Port the page listens on."),
@@ -47,7 +47,7 @@ SETTINGS = [
     Spec("ai_url", str, None, False, True, "AI service address (openai-compatible)."),
     Spec("ai_model", str, None, False, True, "AI model name."),
     Spec("ai_key", str, None, True, True, "AI service key."),
-    Spec("ai_daily_limit", int, 25, False, True, "Most AI calls per day."),
+    Spec("ai_daily_limit", int, 25, False, True, "Most automatic AI calls per day."),
     Spec("log_level", str, "info", False, True, "debug, info, warning or error."),
 ]
 BY_KEY = {s.key: s for s in SETTINGS}

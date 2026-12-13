@@ -317,7 +317,8 @@ class BirdfyApi:
         """One request to a Birdfy host: returns (status, body bytes).
 
         When an nvts.co host does not resolve or connect, the same host under netvue.co is
-        used for the rest of this client's life. HTTP errors never trigger that.
+        used from then on, once it has answered. HTTP errors never trigger that, and a failed
+        request on the fallback sends the next one back to the primary domain.
         """
         for attempt in (1, 2):
             try:
@@ -344,6 +345,7 @@ class BirdfyApi:
                                 FALLBACK_DOMAIN)
                     self._fallback = True
                     continue
+                self._fallback = False  # not shown to work: try the primary domain again
                 raise BirdfyError(f"Request failed: {type(err).__name__}") from None
 
     def _auth_headers(self) -> dict[str, str]:
@@ -407,7 +409,7 @@ class BirdfyApi:
 
     async def _call(self, method, kind, path, params=None, json_body=None) -> bytes:
         """A signed request. Logs in if there is no token; after a 401, logs in again once
-        per client instance, then raises BirdfyAuthError."""
+        until a call succeeds, then raises BirdfyAuthError."""
         while True:
             if self._store.token is None:
                 await self.login()
@@ -422,6 +424,7 @@ class BirdfyApi:
                 continue
             if status >= 400:
                 raise BirdfyError(f"HTTP {status} from Birdfy API")
+            self._relogged = False  # the session works: the next expiry may log in again
             return body
 
     @staticmethod

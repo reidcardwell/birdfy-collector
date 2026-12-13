@@ -107,6 +107,14 @@ async def test_second_401_raises_after_one_login(fake, make_api):
     assert fake.logins == 1
 
 
+async def test_later_expiry_logs_in_again_after_a_successful_call(fake, make_api):
+    client = make_api(saved_token=True)
+    for expected in (1, 2):
+        fake.expire_session()
+        assert len(await client.feeders()) == 1
+        assert fake.logins == expected
+
+
 @pytest.mark.parametrize("extra", [
     {"region": "evil.example.com"},
     {"region": "us-east-1.evil.com"},
@@ -156,6 +164,16 @@ async def test_unresolvable_nvts_host_falls_back_to_netvue(fake, make_api, resol
     await pages(client)
     assert fake.hosts[-1] == "us-east-1-api2.netvue.co"  # stays switched for the client's life
     assert fake.logins == 1
+
+
+async def test_failed_fallback_returns_to_the_primary_domain(fake, make_api, resolver):
+    resolver.failing = {".nvts.co", ".netvue.co"}
+    client = make_api()
+    with pytest.raises(BirdfyError):
+        await client.feeders()
+    resolver.failing = set()
+    assert len(await client.feeders()) == 1
+    assert fake.hosts[-1] == "localweb.nvts.co"
 
 
 async def test_both_domains_down_raises_without_url(fake, make_api, resolver):

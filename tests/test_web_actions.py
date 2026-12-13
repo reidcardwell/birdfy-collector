@@ -357,6 +357,19 @@ async def test_delete_button_deletes_only_expired_unmarked_photos(stopped):
     assert "Delete expired photos now" not in await stopped.page()
 
 
+async def test_delete_button_clears_the_stop_from_last_error_and_keeps_the_nightly_run(stopped):
+    from birdfy_collector import service, status
+    db = stopped.svc.db
+    db.execute("INSERT INTO run (job, started, finished, error) VALUES ('maintain', 100, 101, "
+               "'expiry stopped: nothing was deleted')")
+    assert "expiry stopped" in status.last_error(db)
+    stop_now(stopped)
+    code, _ = await stopped.post("/actions/delete-expired", {"count": 6})
+    assert code == 200
+    assert status.last_error(db) == "none"
+    assert service.last_start(db, service.MAINTAIN_JOB) == 100
+
+
 async def test_delete_is_refused_when_the_number_differs_or_the_stop_is_gone(stopped):
     status, answer = await stopped.post("/actions/delete-expired", {"count": 6})  # no stop yet
     assert status == 409 and "not active" in answer["message"]

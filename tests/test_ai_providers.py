@@ -181,6 +181,9 @@ async def rig(request, aiohttp_server, tmp_path, monkeypatch):
 def provider_of(rig):
     provider, why = get_provider(rig.settings)
     assert why is None
+    if rig.settings.ai_provider == "anthropic":  # make() never sends ai_url; tests inject it
+        from birdfy_collector.ai.anthropic_api import AnthropicAPI
+        return AnthropicAPI(rig.settings.ai_model, rig.settings.ai_key, rig.settings.ai_url)
     return provider
 
 
@@ -418,3 +421,9 @@ def test_ai_test_command(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(base, "get_provider", lambda s: (None, "no AI provider is set up"))
     assert ai_test.run(None, None) == 1
     assert "no AI provider is set up" in capsys.readouterr().out
+
+
+def test_anthropic_ignores_a_leftover_ai_url():
+    provider, why = get_provider(settings_for("anthropic", url="https://old.example.test/v1"))
+    assert why is None
+    assert "old.example.test" not in str(provider.client.base_url)
