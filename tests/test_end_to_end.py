@@ -361,6 +361,8 @@ async def test_stopping_during_a_download_and_starting_again_finishes_the_collec
     await second.start()
     try:
         await until(lambda: second.one(COLLECTED) >= 1, 15)
+        await until(lambda: second.one(  # its thread cannot be cancelled by a stop
+            "SELECT COUNT(*) FROM run WHERE job = 'maintain' AND finished IS NOT NULL") == 1, 15)
         assert second.one("SELECT COUNT(*) FROM visit") == 4
         assert second.one("SELECT COUNT(*) FROM photo") == 8
         assert second.one("SELECT COUNT(*) FROM photo WHERE status = 'saved'") == 8
