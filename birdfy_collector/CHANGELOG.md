@@ -6,6 +6,7 @@
 - An example script that keeps the visit that dashboard is showing.
 - Two optional history charts for people who have apexcharts-card.
 - README: only one collector can use an MQTT broker.
+- The history sensor has a new attribute, `hours_typical`: visits per day in each hour of the day, averaged over the last 30 whole days.
 
 ## 0.1.0
 
