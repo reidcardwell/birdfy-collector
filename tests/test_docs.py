@@ -168,6 +168,46 @@ def test_script_command_is_accepted_by_the_mqtt_handler(tmp_path):
     assert body["sequence"][1]["timeout"] == "00:00:30"
 
 
+def test_combined_dashboard_hides_the_collector_cards_without_a_collector(tmp_path):
+    view = yaml.safe_load((EXAMPLES / "dashboard-with-birdfy-connect.yaml").read_text())
+    online = "binary_sensor.birdfy_collector_photo_page"
+    on = [{"condition": "state", "entity": online, "state": "on"}]
+    cards = [c for s in view["sections"] for c in s["cards"]]
+    needs = [c for c in cards if "tap_action" in c or c.get("entity", "").endswith("_last_keep")]
+    assert len(needs) == 3 and all(c["visibility"] == on for c in needs)
+    # "off" is the last will; a collector that was never installed reads unknown: no note.
+    (note,) = [c for c in cards if c["type"] == "markdown" and "visibility" in c]
+    assert note["visibility"] == [{"condition": "state", "entity": online, "state": "off"}]
+    assert view["sections"][2]["visibility"][0]["state_not"] == ["unavailable", "unknown"]
+    # Every card outside the history section that names a collector entity is one of the above.
+    for c in view["sections"][0]["cards"] + view["sections"][1]["cards"]:
+        assert "birdfy_collector" not in yaml.dump(c) or "visibility" in c
+
+
+def test_charts_read_attributes_the_history_sensor_publishes():
+    cards = yaml.safe_load((EXAMPLES / "history-charts-apexcharts.yaml").read_text())
+    assert [c["type"] for c in cards] == ["custom:apexcharts-card"] * 2
+    for card, attribute in zip(cards, ("days", "hours")):
+        (series,) = card["series"]
+        assert series["entity"] == f"sensor.birdfy_collector_{SLUG}_history"
+        assert f"entity.attributes.{attribute}" in series["data_generator"]
+    # The stock dashboards must not need a custom card the charts need.
+    for name in ("dashboard.yaml", "dashboard-with-birdfy-connect.yaml"):
+        assert "apexcharts" not in (EXAMPLES / name).read_text()
+
+
+def test_shown_visit_script_reads_its_topic_from_the_keep_sensor(tmp_path):
+    (body,) = yaml.safe_load((EXAMPLES / "keep-shown-visit-script.yaml").read_text()).values()
+    conn, _ = published_entity_ids(tmp_path)
+    service = SimpleNamespace(db=conn, tz=ZoneInfo("UTC"), clock=lambda: 1_700_000_000)
+    state = bridge.keep_state(service, {"serial": "SERIAL-1", "public_id": PID})
+    assert state["command_topic"] == bridge.topic(PID, "keep/set")
+    assert {"event_id", "requested_at", "status"} <= set(state)
+    assert body["variables"]["last_keep"] == f"sensor.birdfy_collector_{SLUG}_last_keep"
+    publish = next(s for s in body["sequence"] if s.get("action") == "mqtt.publish")["data"]
+    assert publish["topic"] == "{{ topic }}" and "retain" not in publish
+
+
 def test_blueprint_compares_times_and_does_not_wait_a_day():
     bp = yaml.load(BLUEPRINT.read_text(), Loader)
     assert bp["blueprint"]["domain"] == "automation"
