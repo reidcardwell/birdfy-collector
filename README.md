@@ -262,6 +262,10 @@ are untested.
 - **Free space.** When free disk space falls below `min_free_gb`, photos stop being saved and
   an error is shown. Visits are still recorded. Free some space or lower `keep_unmarked_days`
   to let expiry do it. Set `min_free_gb` to `0` to turn the check off.
+- **One collector per MQTT broker.** Every collector signs in to the broker under the same
+  client name and publishes to the same topics. Two on one broker keep disconnecting each
+  other, and the Home Assistant sensors flip between them. If you try a second install next
+  to a working one, point its `mqtt_host` somewhere else or stop the first.
 
 ## Credit
 
