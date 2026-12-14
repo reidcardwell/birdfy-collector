@@ -1,0 +1,12 @@
+# The two values below are made up, for tests. Each is listed exactly, so a
+# real secret in the same files is still found.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up test values"
+regexTarget = "secret"
+regexes = [
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^sk-test-SECRET-0123456789$''',
+]

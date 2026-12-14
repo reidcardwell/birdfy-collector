@@ -1,0 +1,32 @@
+# Create ./secrets/birdfy_password.txt and ./secrets/page_password.txt (one value each, chmod 600),
+# set your Birdfy email below, then: docker compose up -d
+# The page is at http://127.0.0.1:8099 (put your own HTTPS reverse proxy in front for other devices).
+services:
+  birdfy-collector:
+    image: ghcr.io/reidcardwell/birdfy-collector:latest
+    restart: unless-stopped
+    environment:
+      BIRDFY_COLLECTOR_BIRDFY_EMAIL: you@example.com
+      BIRDFY_COLLECTOR_BIRDFY_PASSWORD_FILE: /run/secrets/birdfy_password
+      BIRDFY_COLLECTOR_PAGE_ACCESS: password
+      BIRDFY_COLLECTOR_PAGE_PASSWORD_FILE: /run/secrets/page_password
+    secrets:
+      - birdfy_password
+      - page_password
+    volumes:
+      - birdfy-data:/data
+    ports:
+      - "127.0.0.1:8099:8099"
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]  # lets root read the chmod 600 secret files
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  birdfy_password:
+    file: ./secrets/birdfy_password.txt
+  page_password:
+    file: ./secrets/page_password.txt
+
+volumes:
+  birdfy-data:

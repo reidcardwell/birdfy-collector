@@ -1,0 +1,46 @@
+<details class="panels"{% if error or settings.stop %} open{% endif %}>
+  <summary>Feeders and settings</summary>
+  {% for p in feeder_panels %}
+  <section class="panel feeder">
+    <h2>{{ p.label }}</h2>
+    {% if p.current %}
+    <dl>
+      <dt>Battery</dt><dd>{{ p.current.battery }}</dd>
+      <dt>Charging</dt><dd>{{ p.current.charging }}</dd>
+      <dt>Signal</dt><dd>{{ p.current.signal }}</dd>
+      <dt>Connection</dt><dd>{{ p.current.connection }}</dd>
+      <dt>Read at</dt><dd>{{ p.current.read }}</dd>
+    </dl>
+    {% else %}<p class="muted">Status: {{ p.message }}</p>{% endif %}
+    {{ p.chart }}
+  </section>
+  {% endfor %}
+  <section class="panel settings">
+    <h2>Collector</h2>
+    <dl>
+      <dt>Last collection</dt><dd>{{ settings.last }}</dd>
+      <dt>Next collection</dt><dd>{{ settings.next }}</dd>
+      <dt>Backfill</dt><dd>{{ settings.backfill }}</dd>
+      {% for name, n in settings.counts.items() %}<dt>Photos: {{ name }}</dt><dd>{{ n }}</dd>
+      {% endfor %}
+      <dt>Disk used by photos</dt><dd>{{ settings.used_gb }} GB ({{ settings.free_gb }} GB free)</dd>
+    </dl>
+    {% if settings.error %}<p class="error" role="alert">Last error: {{ settings.error }}</p>{% else %}<p class="muted">No errors.</p>{% endif %}
+    <div class="ai-settings">
+      <h3>AI help</h3>
+      <label><input type="checkbox" class="ai-switch" data-switch="ai_help"{% if settings.ai.help %} checked{% endif %}{% if not settings.ai.usable %} disabled{% endif %}> AI help</label>
+      <label><input type="checkbox" class="ai-switch" data-switch="ai_automatic"{% if settings.ai.automatic %} checked{% endif %}{% if not settings.ai.usable %} disabled{% endif %}> Automatic checks</label>
+      {% if settings.ai.reason %}<p class="muted">AI is unavailable: {{ settings.ai.reason }}.</p>{% else %}
+      <p class="muted">With AI help on, the photos of a visit you ask about are sent to {{ settings.ai.destination }}. Automatic checks also need AI help on.</p>
+      <p>Automatic checks used today: {{ settings.ai.used }} of {{ settings.ai.limit }}</p>
+      <button type="button" id="ai-test">Test the AI provider</button>
+      {% endif %}
+    </div>
+    {% if settings.stop %}
+    <div class="stop">
+      <p>Expiry is stopped for safety. {{ settings.stop.expired }} photos have expired, with unmarked photos kept for {{ settings.stop.days }} days.</p>
+      <button type="button" id="delete-expired" data-count="{{ settings.stop.expired }}" data-days="{{ settings.stop.days }}">Delete expired photos now</button>
+    </div>
+    {% endif %}
+  </section>
+</details>

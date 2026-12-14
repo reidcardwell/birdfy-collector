@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="{{ base }}static/app.css">
+{% endblock %}
+{% block main %}
+<div id="message" class="message" role="status" aria-live="polite" tabindex="-1" hidden></div>
+{% include "panels.html" %}
+<section class="banner{% if error %} bad{% endif %}" role="status">
+  {% if error %}<p class="error">Last error: {{ error }}</p>{% endif %}
+  <p>{% if last_collection %}Last collection: {{ last_collection }}{% else %}No collection has finished yet.{% endif %}</p>
+  {% if unreadable %}<p class="warning">Warning: {{ unreadable }} event{{ "" if unreadable == 1 else "s" }} from Birdfy could not be read. {{ "It is" if unreadable == 1 else "They are" }} saved as received and not counted as visits.</p>{% endif %}
+</section>
+
+<form class="filters" method="get" action="{{ base }}">
+  <label>Feeder
+    <select name="feeder">
+      <option value="">All feeders</option>
+      {% for f in feeders %}<option value="{{ f.public_id }}"{% if f.public_id == flt.feeder %} selected{% endif %}>{{ f.label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Species
+    <select name="species">
+      <option value="">All species</option>
+      <option value="{{ not_identified }}"{% if flt.species == not_identified %} selected{% endif %}>Not identified</option>
+      <option value="{{ not_a_bird }}"{% if flt.species == not_a_bird %} selected{% endif %}>Not a bird</option>
+      {% for name in species_options %}<option value="{{ name }}"{% if name == flt.species %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>From <input type="date" name="from" value="{{ flt.start.isoformat() if flt.start else '' }}"></label>
+  <label>To <input type="date" name="to" value="{{ flt.end.isoformat() if flt.end else '' }}"></label>
+  <label>Show
+    <select name="kept">
+      {% for value, text in kept_options.items() %}<option value="{{ value }}"{% if value == flt.kept %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Order
+    <select name="sort">
+      {% for value, text in sort_options.items() %}<option value="{{ value }}"{% if value == flt.sort %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">Apply</button>
+  {% if filtered %}<a class="button" href="{{ base }}">Clear filters</a>{% endif %}
+</form>
+
+<div class="selectbar">
+  <button type="button" id="select-toggle" aria-pressed="false">Select photos</button>
+  <span id="selection" hidden>
+    <span id="selected-count" aria-live="polite">0 selected</span>
+    <button type="button" data-bulk="keep">Keep selected</button>
+    <button type="button" data-bulk="unkeep">Remove Keep</button>
+  </span>
+</div>
+<datalist id="seen-species">{% for name in species_options %}<option value="{{ name }}">{% endfor %}</datalist>
+
+{% if not visits %}
+<section class="empty">
+  {% if not any_photos %}
+  <h2>No photos yet</h2>
+  <p>Photos appear here once a collection has saved them. The first collection can take a while.</p>
+  {% else %}
+  <h2>Nothing matches</h2>
+  <p>No visits fit these filters.</p>
+  <p><a class="button" href="{{ base }}">Clear filters</a></p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% for v in visits %}
+<article class="visit" data-visit="{{ v.id }}">
+  <header>
+    <h2>{{ v.when }}</h2>
+    <p>{{ v.species }} · {{ v.feeder }}</p>
+    <p class="original"{% if not v.corrected %} hidden{% endif %}>Birdfy said: <span>{{ v.original }}</span></p>
+  </header>
+  <ul class="thumbs">
+    {% for p in v.photos %}
+    <li data-photo="{{ p.id }}" data-kept="{{ 1 if p.kept else 0 }}">
+      <input type="checkbox" class="pick" aria-label="Select photo {{ loop.index }} of the {{ v.when }} visit" hidden>
+      <a href="{{ base }}view/{{ p.id }}">
+        <img src="{{ base }}thumb/{{ p.id }}" loading="lazy" alt="Photo {{ loop.index }} of the {{ v.when }} visit">
+        <span class="tag{% if p.kept %} kept{% endif %}">{{ p.label }}</span>
+      </a>
+      <button type="button" class="keep-photo" aria-label="{{ 'Remove Keep from' if p.kept else 'Keep' }} photo {{ loop.index }}">{{ 'Remove Keep' if p.kept else 'Keep' }}</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if v.ai %}
+  <div class="ai-box" data-busy="{{ 1 if v.ai.busy else 0 }}">
+    {% if v.ai.busy %}<p class="ai-waiting">Waiting for the AI provider…</p>{% endif %}
+    {% if v.ai.failed %}<p class="ai-failed" role="alert">AI check failed: {{ v.ai.failed }}</p>{% endif %}
+    {% if v.ai.suggestion %}{% set sg = v.ai.suggestion %}
+    <div class="ai-suggestion" data-check="{{ sg.check }}">
+      <p>AI suggests: <strong>{{ sg.label }}</strong> <span class="muted">({{ sg.provider }}, {{ sg.model }})</span></p>
+      <ul>{% for b in sg.birds %}<li>{{ b.species }}{% if b.sex != 'unknown' %} ({{ b.sex }}){% endif %}, {{ b.percent }}% sure: {{ b.reasons }}</li>
+        {% endfor %}</ul>
+      {% if sg.accepted %}<p class="muted">Accepted.</p>{% else %}<button type="button" class="accept-ai">Accept suggestion</button>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="visit-actions">
+    {% if v.ai and not v.ai.busy %}<button type="button" class="ask-ai">{{ 'Ask AI again' if v.ai.failed or v.ai.suggestion else 'Ask AI' }}</button>{% endif %}
+    {% set all_kept = (not flt.kept) and v.photos and (v.photos | rejectattr('kept') | list | length == 0) %}
+    <button type="button" class="keep-visit" data-all-kept="{{ 1 if all_kept else 0 }}" data-filtered="{{ 1 if flt.kept else 0 }}">{{ 'Remove Keep from visit' if all_kept else 'Keep visit' }}</button>
+    <details class="correct">
+      <summary>Correct species</summary>
+      <form class="correction">
+        <div class="rows">
+          <div class="row">
+            <label>Species <input type="text" name="species" list="seen-species" maxlength="80" autocomplete="off"></label>
+            <label>Sex
+              <select name="sex"><option value="">Not stated</option><option value="male">Male</option><option value="female">Female</option></select>
+            </label>
+          </div>
+        </div>
+        <div class="buttons">
+          <button type="button" class="add-row">Add another species</button>
+          <button type="submit">Save correction</button>
+          <button type="button" class="not-bird">Not a bird</button>
+          <button type="button" class="use-birdfy">Use Birdfy's answer</button>
+        </div>
+      </form>
+    </details>
+  </div>
+</article>
+{% endfor %}
+
+{% if pages > 1 %}
+<nav class="pages" aria-label="Pages">
+  {% if flt.page > 1 %}<a class="button" href="{{ base }}{% if prev_query %}?{{ prev_query }}{% endif %}">Newer</a>{% endif %}
+  <span>Page {{ flt.page }} of {{ pages }} · {{ total }} visits</span>
+  {% if flt.page < pages %}<a class="button" href="{{ base }}?{{ next_query }}">Older</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ base }}static/app.js" defer></script>
+<script src="{{ base }}static/filters.js" defer></script>
+<script src="{{ base }}static/actions.js" defer></script>
+{% endblock %}

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+{% if page_token %}<meta name="page-token" content="{{ page_token }}">
+{% endif %}<title>{% block title %}Birdfy Collector{% endblock %}</title>
+<link rel="stylesheet" href="{{ base }}static/theme.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{ base }}">Birdfy Collector</a>
+  {% if logout %}<form method="post" action="{{ base }}logout"><button type="submit">Log out</button></form>{% endif %}
+</header>
+<main>
+{% block main %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>
