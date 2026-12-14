@@ -79,6 +79,24 @@ async def test_keeping_one_photo_moves_only_that_file(rig):
     assert queue.get_nowait() == "kept"
 
 
+async def test_the_single_photo_view_has_a_keep_button_that_shows_the_photo_state(rig):
+    a, b = add_visit(rig.svc, "v1", T0 + 25 * DAY)
+
+    async def view(pid):
+        return await (await rig.client.get(f"/view/{pid}", headers={HEADER: SECRET})).text()
+
+    button = f'<button type="button" id="keep" data-photo="{a}" data-kept="%s" data-url="../actions/keep">%s</button>'
+    page = await view(a)
+    assert button % (0, "Keep") in page and 'id="message"' in page
+    assert 'src="../static/app.js"' in page and 'src="../static/view.js"' in page
+    await rig.post("/actions/keep", {"photos": [a]})
+    assert button % (1, "Remove Keep") in await view(a)
+    assert '<span id="keep-label">Kept</span>' in await view(a)
+    assert 'data-kept="0"' in await view(b)  # the other photo of the visit is untouched
+    js = await (await rig.client.get("/static/view.js", headers={HEADER: SECRET})).text()
+    assert "window.pageFetch(btn.dataset.url" in js and "focus(" not in js
+
+
 async def test_keeping_a_selection_moves_every_chosen_file_and_no_other(rig):
     one = add_visit(rig.svc, "v1", T0 + 25 * DAY)
     two = add_visit(rig.svc, "v2", T0 + 26 * DAY)
