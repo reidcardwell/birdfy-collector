@@ -96,6 +96,22 @@ def test_days_outside_the_window_count_in_hours_but_not_days(conn):
     assert h["total"] == 1 and h["hours"][7] == 1 and sum(h["days"].values()) == 0
 
 
+def test_typical_hours_average_the_last_30_whole_days_without_today(conn):
+    assert history(conn)["hours_typical"] == [0] * 24  # no visits: nothing to divide by
+    add(conn, "today", local(2026, 11, 3, 7, 0))
+    assert history(conn)["hours_typical"] == [0] * 24  # first visit today: no whole day yet
+    for n, day in enumerate((2, 2, 1, 1, 1)):  # five visits at 7 AM over two whole days
+        add(conn, f"r{n}", local(2026, 11, day, 7, 5 + n))
+    add(conn, "ten", local(2026, 10, 31, 16, 0))  # the first visit, three whole days back
+    h = history(conn)["hours_typical"]
+    assert h[7] == round(5 / 3, 1) == 1.7 and h[16] == 0.3 and sum(h) == 2.0
+    add(conn, "edge", local(2026, 10, 4, 9, 0))  # 30 days back: the oldest day that counts
+    add(conn, "old", local(2026, 10, 3, 9, 0))  # 31 days back: outside, and the divisor stays 30
+    h = history(conn)
+    assert h["hours_typical"][7] == round(5 / 30, 1) and h["hours"][9] == 2
+    assert h["hours_typical"][9] == round(1 / 30, 1) == 0.0
+
+
 def test_autumn_clock_change_and_local_midnight(conn):
     add(conn, "first", local(2026, 11, 1, 1, 30, fold=0))  # 01:30 EDT
     add(conn, "second", local(2026, 11, 1, 1, 30, fold=1))  # 01:30 EST, an hour later
