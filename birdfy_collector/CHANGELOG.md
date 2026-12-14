@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A second example dashboard, for people who use the birdfy_connect integration: the collector's cards appear only when it is installed and online.
+- An example script that keeps the visit that dashboard is showing.
+
 ## 0.1.0
 
 First release.

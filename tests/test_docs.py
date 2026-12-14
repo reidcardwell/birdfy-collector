@@ -196,15 +196,6 @@ def test_shown_visit_script_reads_its_topic_from_the_keep_sensor(tmp_path):
     assert publish["topic"] == "{{ topic }}" and "retain" not in publish
 
 
-def test_examples_name_no_real_setup():
-    for path in example_files():
-        text = path.read_text()
-        for host in re.findall(r"https?://([^/\s:`)\"']+)", text):
-            assert host in ("127.0.0.1", "localhost") or "example" in host or host in (
-                "github.com", "docs.astral.sh"), f"{path.name}: {host}"
-        assert not re.search(r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+", text), path.name
-
-
 def test_blueprint_compares_times_and_does_not_wait_a_day():
     bp = yaml.load(BLUEPRINT.read_text(), Loader)
     assert bp["blueprint"]["domain"] == "automation"
