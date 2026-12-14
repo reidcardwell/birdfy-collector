@@ -1,0 +1,61 @@
+# A Home Assistant script that keeps the visit a birdfy_connect dashboard is showing. It goes
+# with examples/dashboard-with-birdfy-connect.yaml. Paste it into scripts.yaml, or into the
+# script editor in YAML mode.
+#
+# Why not the collector's own Keep latest button: that means the newest visit the collector has
+# stored. birdfy_connect shows visits within a minute, and the collector collects on a schedule,
+# so the photo on screen is often a newer visit. This sends the id of the visit on screen. If
+# the collector has not fetched it yet, the answer is "waiting" and the photos are kept when it
+# does.
+#
+# Settings: the two entity ids under `variables`. Replace `backyard` in each with your feeder's
+# slug. The two sources name their entities separately, so check both. Nothing else needs
+# changing: the MQTT topic is read from the collector's own sensor.
+birdfy_keep_shown_visit:
+  alias: Keep the Birdfy visit on screen
+  mode: single
+  variables:
+    shown: sensor.backyard_last_visitor                    # birdfy_connect; carries event_id
+    last_keep: sensor.birdfy_collector_backyard_last_keep  # the collector's answer
+    # The id is all digits, so Home Assistant makes it a number. The collector takes text only.
+    event_id: "{{ state_attr(shown, 'event_id') | default('', true) | string }}"
+    topic: "{{ state_attr(last_keep, 'command_topic') | default('', true) }}"
+    before: "{{ state_attr(last_keep, 'requested_at') }}"
+  sequence:
+    - if:
+        - condition: template
+          value_template: "{{ topic == '' or not (event_id | string is match('^[A-Za-z0-9_-]{1,64}$')) }}"
+      then:
+        - action: persistent_notification.create
+          data:
+            notification_id: birdfy_keep
+            title: Birdfy Keep not sent
+            message: >
+              {% if topic == '' %}The collector has not reported to Home Assistant.
+              {% else %}There is no visit on screen to keep.{% endif %}
+        - stop: Nothing was sent.
+          error: true
+    - action: mqtt.publish
+      data:
+        topic: "{{ topic }}"
+        qos: 1
+        payload: "{{ {'event_id': event_id | string} | to_json }}"
+    # A second press while the same visit is still waiting changes nothing on the sensor, so a
+    # waiting answer for this visit counts as an answer.
+    - wait_template: >
+        {{ state_attr(last_keep, 'event_id') == event_id | string
+           and (state_attr(last_keep, 'requested_at') != before
+                or state_attr(last_keep, 'status') == 'waiting') }}
+      timeout: "00:00:30"
+      continue_on_timeout: true
+    - if:
+        - condition: template
+          value_template: "{{ not wait.completed }}"
+      then:
+        - action: persistent_notification.create
+          data:
+            notification_id: birdfy_keep
+            title: Birdfy Keep got no answer
+            message: >
+              No answer from the collector within 30 seconds. Check that it is running
+              (binary_sensor.birdfy_collector_photo_page).

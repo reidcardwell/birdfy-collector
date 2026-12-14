@@ -1,0 +1,66 @@
+.banner { padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem;
+  background: var(--panel); margin-bottom: 0.75rem; overflow-wrap: anywhere; }
+.banner p { margin: 0.25rem 0; }
+.banner.bad { background: var(--bad-bg); border-color: var(--bad); }
+
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.5rem;
+  align-items: end; margin-bottom: 1rem; }
+.filters select, .filters input { width: 100%; min-width: 0; }
+
+.empty { text-align: center; padding: 2rem 0.5rem; color: var(--muted); }
+
+.visit { background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem;
+  padding: 0.75rem; margin-bottom: 0.75rem; }
+.visit h2 { margin: 0; font-size: 1.05rem; }
+.visit header p { margin: 0.1rem 0 0.5rem; color: var(--muted); overflow-wrap: anywhere; }
+.thumbs { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.5rem; }
+.thumbs a { display: block; position: relative; min-height: 44px; }
+.thumbs img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover;
+  border-radius: 0.5rem; background: var(--line); }
+.tag { position: absolute; left: 0.25rem; bottom: 0.25rem; padding: 0.1rem 0.4rem; font-size: 0.75rem;
+  border-radius: 0.4rem; background: rgba(0, 0, 0, 0.7); color: #fff; }
+.tag.kept { background: var(--accent); color: var(--accent-text); }
+
+.pages { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 0.5rem; margin: 1rem 0; }
+.viewer h1 { margin: 0; font-size: 1.25rem; }
+.viewer header p { margin: 0.1rem 0 0.5rem; color: var(--muted); }
+.viewer .full { display: block; width: 100%; height: auto; border-radius: 0.5rem; }
+
+[hidden] { display: none !important; }
+.message { position: fixed; z-index: 2; left: 0.75rem; right: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom)); max-width: 30rem; margin: 0 auto;
+  padding: 0.5rem 0.75rem; border: 1px solid var(--accent); border-radius: 0.5rem;
+  background: var(--panel); box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35); overflow-wrap: anywhere; }
+.message.bad { border-color: var(--bad); background: var(--bad-bg); }
+.panels { margin-bottom: 0.75rem; }
+.panels summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem;
+  padding: 0.75rem; margin-bottom: 0.5rem; }
+.panel h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.panel dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 0.75rem; margin: 0 0 0.5rem; }
+.panel dt { color: var(--muted); }
+.panel dd { margin: 0; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.chart { width: 100%; height: auto; max-width: 40rem; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.chart .dot { fill: var(--accent); }
+.chart .axis { stroke: var(--line); stroke-width: 1; }
+.chart .tick { fill: var(--muted); font-size: 10px; }
+.stop { border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.selectbar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.thumbs li { position: relative; }
+.thumbs .pick { position: absolute; top: 0.25rem; left: 0.25rem; z-index: 1; width: 1.75rem;
+  height: 1.75rem; min-height: 0; padding: 0; }
+.thumbs .keep-photo { width: 100%; margin-top: 0.25rem; }
+.visit .original, .viewer .original { color: var(--muted); font-size: 0.9rem; }
+.visit-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; margin-top: 0.5rem; }
+.correct { flex: 1 1 16rem; }
+.correct summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.correction .row { display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem; margin-bottom: 0.5rem; }
+.correction .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ai-box { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem; }
+.ai-box ul { margin: 0.25rem 0; padding-left: 1.25rem; }
+.ai-failed { color: var(--bad); }
+.ai-settings label { display: block; min-height: 44px; }
