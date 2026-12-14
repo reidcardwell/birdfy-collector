@@ -2,15 +2,20 @@
 // pageFetch, updates the page in place, and shows an error when a request fails.
 (function () {
   var box = document.getElementById("message");
-  var selecting = false;
+  var selecting = false, hide = 0;
 
+  // The message floats over the page (see .message) and never takes the focus: focusing it
+  // scrolled the page back to the top after every Keep. An error stays until tapped.
   function say(text, bad) {
+    window.clearTimeout(hide);
     box.textContent = text;
     box.className = "message" + (bad ? " bad" : "");
     box.setAttribute("role", bad ? "alert" : "status");
     box.hidden = false;
-    box.focus();
+    if (!bad) hide = window.setTimeout(function () { box.hidden = true; }, 6000);
   }
+
+  box.addEventListener("click", function () { box.hidden = true; });
 
   function post(path, payload) {
     return window.pageFetch("./actions/" + path, {

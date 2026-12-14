@@ -420,3 +420,16 @@ async def test_each_new_route_refuses_a_foreign_origin_and_changes_nothing(site,
     assert maintain.get_stop(site.svc.db) is not None  # the stop was not cleared
     resp = await site.client.post(path, json=body, headers=site.writer())
     assert resp.status in (200, 409)  # the route is there: the right origin gets an answer
+
+
+# --- the message ---
+
+
+async def test_the_message_never_takes_the_focus(rig):
+    """Focusing it scrolled the page back to the top after every Keep."""
+    resp = await rig.client.get("/static/actions.js", headers={HEADER: SECRET})
+    say = re.search(r"function say\(.*?\n  }\n", await resp.text(), re.DOTALL).group(0)
+    assert "box.hidden = false" in say and "focus(" not in say
+    assert 'id="message"' in (page := await rig.page()) and "tabindex" not in page
+    css = await (await rig.client.get("/static/app.css", headers={HEADER: SECRET})).text()
+    assert re.search(r"\.message \{ position: fixed;", css)

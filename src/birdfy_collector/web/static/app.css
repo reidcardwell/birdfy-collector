@@ -29,8 +29,10 @@
 .viewer .full { display: block; width: 100%; height: auto; border-radius: 0.5rem; }
 
 [hidden] { display: none !important; }
-.message { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; border: 1px solid var(--accent);
-  border-radius: 0.5rem; background: var(--panel); overflow-wrap: anywhere; }
+.message { position: fixed; z-index: 2; left: 0.75rem; right: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom)); max-width: 30rem; margin: 0 auto;
+  padding: 0.5rem 0.75rem; border: 1px solid var(--accent); border-radius: 0.5rem;
+  background: var(--panel); box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35); overflow-wrap: anywhere; }
 .message.bad { border-color: var(--bad); background: var(--bad-bg); }
 .panels { margin-bottom: 0.75rem; }
 .panels summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }

@@ -2,7 +2,7 @@
 {% block head %}<link rel="stylesheet" href="{{ base }}static/app.css">
 {% endblock %}
 {% block main %}
-<div id="message" class="message" role="status" aria-live="polite" tabindex="-1" hidden></div>
+<div id="message" class="message" role="status" aria-live="polite" hidden></div>
 {% include "panels.html" %}
 <section class="banner{% if error %} bad{% endif %}" role="status">
   {% if error %}<p class="error">Last error: {{ error }}</p>{% endif %}
