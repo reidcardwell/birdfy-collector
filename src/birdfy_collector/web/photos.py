@@ -91,6 +91,7 @@ async def view(request):
         original = grid.species_label(birdfy, bool(meta["is_bird"]))
     return render(
         request, "view.html", id=row["id"], position=at + 1, count=len(ids), label=label,
+        kept=bool(row["kept"]),
         original=original,
         prev=ids[at - 1] if at else None, next=ids[at + 1] if at + 1 < len(ids) else None,
         when=datetime.fromtimestamp(row["ts_utc"], service.tz).strftime("%Y-%m-%d %H:%M"),
