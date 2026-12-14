@@ -209,6 +209,18 @@ Every setting can be given as an environment variable. Secrets can also be given
 | `ai_daily_limit` | `BIRDFY_COLLECTOR_AI_DAILY_LIMIT` | `25` | yes | Most automatic AI calls per day. `0` stops them. |
 | `log_level` | `BIRDFY_COLLECTOR_LOG_LEVEL` | `info` | yes | `debug`, `info`, `warning` or `error`. |
 
+## Home Assistant examples
+
+The collector is optional to a Birdfy dashboard. Each example lists its own settings at the top.
+
+| File | For |
+|---|---|
+| [`examples/dashboard.yaml`](examples/dashboard.yaml) | A view built on the collector alone. |
+| [`examples/dashboard-with-birdfy-connect.yaml`](examples/dashboard-with-birdfy-connect.yaml) | A view built on the [birdfy_connect](https://github.com/adkulik/ha-birdfy) integration. The collector's cards appear only when it is installed and online. |
+| [`examples/keep-visit-script.yaml`](examples/keep-visit-script.yaml) | Keep one visit by its id. |
+| [`examples/keep-shown-visit-script.yaml`](examples/keep-shown-visit-script.yaml) | Keep the visit the second dashboard is showing. |
+| [`blueprints/.../collector_stopped.yaml`](blueprints/automation/birdfy_collector/collector_stopped.yaml) | Notify when the collector has stopped. |
+
 ## What is sent where
 
 | To | What it receives | When |

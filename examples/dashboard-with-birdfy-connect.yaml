@@ -1,0 +1,127 @@
+# A Home Assistant dashboard view for people who use the birdfy_connect integration
+# (adkulik/ha-birdfy) and may or may not run the collector. Paste it into a dashboard's raw
+# configuration editor under `views:`.
+#
+# Without the collector the view shows only the first two sections. The collector's cards hide
+# themselves when it is not installed and when it is offline, so nothing here is a dead button.
+#
+# Settings: replace these before you paste. Nothing else in the file is specific to a setup.
+#   backyard                     your feeder's slug, in every entity id. The two sources name
+#                                their entities separately, so check both devices under
+#                                Settings > Devices: birdfy_connect's ids look like
+#                                sensor.<slug>_last_visitor, the collector's like
+#                                sensor.birdfy_collector_<slug>_history.
+#   https://birdfy.example.com/  the address of the collector's photo page. With the Home
+#                                Assistant App the page is in the sidebar; delete that card.
+#   script.birdfy_keep_shown_visit   from examples/keep-shown-visit-script.yaml.
+#
+# How the hiding works. binary_sensor.birdfy_collector_photo_page is on while the collector
+# runs. The collector's MQTT last will sets it off when it stops or drops off the network. When
+# the collector was never installed the entity does not exist, and Home Assistant reads a
+# missing entity as unknown, which is neither on nor off: the cards hide and no note appears.
+title: Birds
+path: birds
+type: sections
+max_columns: 3
+sections:
+  # --- birdfy_connect: works without the collector ---
+  - type: grid
+    column_span: 2
+    cards:
+      - type: heading
+        heading: Today's visitors
+      # birdfy_connect's own card. `entity` is the live-view camera; it only names the feeder.
+      - type: custom:birdfy-visits-card
+        entity: camera.backyard_live_view
+        grid_options:
+          columns: full
+  - type: grid
+    cards:
+      - type: heading
+        heading: Latest visit
+      - type: picture-entity
+        entity: image.backyard_last_visit_photo
+        show_name: false
+        show_state: false
+      - type: tile
+        entity: sensor.backyard_last_visitor
+      - type: tile
+        entity: sensor.backyard_last_visit
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.backyard_visits_today
+        grid_options:
+          columns: 6
+      # --- the collector: shown only while it is online ---
+      - type: button
+        name: Keep these photos
+        icon: mdi:pin
+        tap_action:
+          action: perform-action
+          perform_action: script.birdfy_keep_shown_visit
+        grid_options:
+          columns: 6
+          rows: 2
+        visibility: &collector_online
+          - condition: state
+            entity: binary_sensor.birdfy_collector_photo_page
+            state: "on"
+      - type: tile
+        entity: sensor.birdfy_collector_backyard_last_keep
+        name: Last Keep
+        vertical: true
+        grid_options:
+          columns: 6
+          rows: 2
+        visibility: *collector_online
+      - type: markdown
+        content: The collector is offline. Keep and the photo page are back when it is.
+        visibility:
+          - condition: state
+            entity: binary_sensor.birdfy_collector_photo_page
+            state: "off"
+  # --- the collector's history: hidden only when the collector was never installed. While it
+  # is offline the numbers it last sent are still true, and Last collection shows their age. ---
+  - type: grid
+    column_span: 3
+    visibility:
+      - condition: state
+        entity: sensor.birdfy_collector_backyard_history
+        state_not: [unavailable, unknown]
+    cards:
+      - type: heading
+        heading: History
+      - type: tile
+        entity: sensor.birdfy_collector_backyard_history
+        name: All visits
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.birdfy_collector_last_collection
+        name: Last collection
+        grid_options:
+          columns: 6
+      - type: button
+        name: Open the photo page
+        icon: mdi:image-search
+        tap_action:
+          action: url
+          url_path: https://birdfy.example.com/
+        grid_options:
+          columns: 12
+        visibility: *collector_online
+      - type: markdown
+        grid_options:
+          columns: 12
+        content: >
+          {% set h = state_attr('sensor.birdfy_collector_backyard_history', 'species') %}
+          {% if h %}
+          | Species | Visits | Male | Female | Last seen |
+          |---|--:|--:|--:|---|
+          {% for s in h -%}
+          | {{ s.species }} | {{ s.total }} | {{ s.male }} | {{ s.female }} | {{ s.last_seen[:10] if s.last_seen else '' }} |
+          {% endfor %}
+          {% else %}
+          No history yet.
+          {% endif %}
