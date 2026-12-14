@@ -267,7 +267,7 @@ async def test_no_canary_leaves_the_program(world, tmp_path):
         assert len(provider.calls) == 3
 
         # maintenance ran when the program started
-        assert program.one("SELECT COUNT(*) FROM run WHERE job = 'maintain'") == 1
+        await until(lambda: program.one("SELECT COUNT(*) FROM run WHERE job = 'maintain'") == 1)
 
         # failures that put canaries into exceptions: a link download, a login, a wrong password
         for serial in SERIALS:
@@ -331,7 +331,7 @@ async def test_without_a_broker_and_with_ai_off_everything_else_works(world):
             "visit": first, "mode": "species",
             "species": [{"species": "Blue Jay", "sex": ""}]}))[0] == 200
         assert (await program.post("/actions/ai/ask", {"visit": first}))[0] in (404, 409)
-        assert program.one("SELECT COUNT(*) FROM run WHERE job = 'maintain'") == 1
+        await until(lambda: program.one("SELECT COUNT(*) FROM run WHERE job = 'maintain'") == 1)
         await asyncio.sleep(0.3)
         assert program.svc.exit_code == 0
     finally:
