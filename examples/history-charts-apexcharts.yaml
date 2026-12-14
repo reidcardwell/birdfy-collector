@@ -1,0 +1,71 @@
+# Two optional charts of the collector's history: visits per day over the last 30 days, and
+# visits by hour of the day. They need the custom card apexcharts-card
+# (https://github.com/RomRider/apexcharts-card); without it Home Assistant shows an error card,
+# which is why they are not part of the dashboard examples.
+#
+# Paste the two cards into a sections view under a section's `cards:`. In
+# examples/dashboard-with-birdfy-connect.yaml the History section is the place, so they hide
+# with it when the collector is not installed.
+#
+# Settings: replace `backyard` with your feeder's slug, in both cards.
+- type: custom:apexcharts-card
+  section_mode: true
+  graph_span: 30d
+  span:
+    end: day
+  grid_options:
+    columns: 12
+    rows: 6
+  header:
+    show: true
+    title: Visits per day
+  apex_config:
+    noData:
+      text: No data yet
+    tooltip:
+      x:
+        format: ddd d MMM
+    plotOptions:
+      bar:
+        columnWidth: 60%
+  yaxis:
+    - min: 0
+      decimals: 0
+  series:
+    - entity: sensor.birdfy_collector_backyard_history
+      name: Visits
+      type: column
+      data_generator: |
+        return Object.entries(entity.attributes.days || {})
+          .map(([day, n]) => [new Date(day + 'T12:00').getTime(), n]);
+# Every visit by hour of the day, drawn on today's 24 hours because the card only has a time axis.
+- type: custom:apexcharts-card
+  section_mode: true
+  graph_span: 24h
+  span:
+    start: day
+  grid_options:
+    columns: 12
+    rows: 6
+  header:
+    show: true
+    title: Busiest hours
+  apex_config:
+    noData:
+      text: No data yet
+    tooltip:
+      x:
+        format: h TT
+    plotOptions:
+      bar:
+        columnWidth: 60%
+  yaxis:
+    - min: 0
+      decimals: 0
+  series:
+    - entity: sensor.birdfy_collector_backyard_history
+      name: Visits
+      type: column
+      data_generator: |
+        return (entity.attributes.hours || [])
+          .map((n, hour) => [new Date().setHours(hour, 30, 0, 0), n]);

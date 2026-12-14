@@ -219,6 +219,7 @@ The collector is optional to a Birdfy dashboard. Each example lists its own sett
 | [`examples/dashboard-with-birdfy-connect.yaml`](examples/dashboard-with-birdfy-connect.yaml) | A view built on the [birdfy_connect](https://github.com/adkulik/ha-birdfy) integration. The collector's cards appear only when it is installed and online. |
 | [`examples/keep-visit-script.yaml`](examples/keep-visit-script.yaml) | Keep one visit by its id. |
 | [`examples/keep-shown-visit-script.yaml`](examples/keep-shown-visit-script.yaml) | Keep the visit the second dashboard is showing. |
+| [`examples/history-charts-apexcharts.yaml`](examples/history-charts-apexcharts.yaml) | Two optional history charts. Needs the custom card [apexcharts-card](https://github.com/RomRider/apexcharts-card). |
 | [`blueprints/.../collector_stopped.yaml`](blueprints/automation/birdfy_collector/collector_stopped.yaml) | Notify when the collector has stopped. |
 
 ## What is sent where

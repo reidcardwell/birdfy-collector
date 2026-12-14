@@ -4,6 +4,7 @@
 
 - A second example dashboard, for people who use the birdfy_connect integration: the collector's cards appear only when it is installed and online.
 - An example script that keeps the visit that dashboard is showing.
+- Two optional history charts for people who have apexcharts-card.
 
 ## 0.1.0
 

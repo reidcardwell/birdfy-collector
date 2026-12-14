@@ -184,6 +184,18 @@ def test_combined_dashboard_hides_the_collector_cards_without_a_collector(tmp_pa
         assert "birdfy_collector" not in yaml.dump(c) or "visibility" in c
 
 
+def test_charts_read_attributes_the_history_sensor_publishes():
+    cards = yaml.safe_load((EXAMPLES / "history-charts-apexcharts.yaml").read_text())
+    assert [c["type"] for c in cards] == ["custom:apexcharts-card"] * 2
+    for card, attribute in zip(cards, ("days", "hours")):
+        (series,) = card["series"]
+        assert series["entity"] == f"sensor.birdfy_collector_{SLUG}_history"
+        assert f"entity.attributes.{attribute}" in series["data_generator"]
+    # The stock dashboards must not need a custom card the charts need.
+    for name in ("dashboard.yaml", "dashboard-with-birdfy-connect.yaml"):
+        assert "apexcharts" not in (EXAMPLES / name).read_text()
+
+
 def test_shown_visit_script_reads_its_topic_from_the_keep_sensor(tmp_path):
     (body,) = yaml.safe_load((EXAMPLES / "keep-shown-visit-script.yaml").read_text()).values()
     conn, _ = published_entity_ids(tmp_path)
