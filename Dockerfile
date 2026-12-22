@@ -11,7 +11,7 @@ COPY src ./src
 RUN uv sync --locked --no-dev --no-install-project --no-cache --no-build && uv sync --locked --no-dev --no-editable --no-cache
 
 FROM python:3.12-slim AS runtime
-ARG BUILD_VERSION=0.1.0
+ARG BUILD_VERSION=0.2.0
 LABEL io.hass.version=$BUILD_VERSION \
       io.hass.type=app
 COPY --from=build /app/.venv /app/.venv

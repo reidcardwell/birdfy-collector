@@ -3,13 +3,15 @@
 {% endblock %}
 {% block title %}{{ species }} · {{ when }}{% endblock %}
 {% block main %}
+<div id="message" class="message" role="status" aria-live="polite" hidden></div>
 <section class="viewer">
   <header>
     <h1>{{ species }}</h1>
     {% if original %}<p class="original">Birdfy said: <span>{{ original }}</span></p>
-    {% endif %}<p>{{ when }} · photo {{ position }} of {{ count }} · {{ label }}</p>
+    {% endif %}<p>{{ when }} · photo {{ position }} of {{ count }} · <span id="keep-label">{{ label }}</span></p>
   </header>
   <img class="full" src="{{ base }}photo/{{ id }}" alt="{{ species }}, {{ when }}">
+  <button type="button" id="keep" data-photo="{{ id }}" data-kept="{{ 1 if kept else 0 }}" data-url="{{ base }}actions/keep">{{ 'Remove Keep' if kept else 'Keep' }}</button>
   <nav class="pages" aria-label="Photos of this visit">
     {% if prev %}<a class="button" rel="prev" href="{{ base }}view/{{ prev }}">Previous</a>{% else %}<span class="button off">Previous</span>{% endif %}
     <a class="button" href="{{ base }}">All visits</a>
@@ -18,4 +20,5 @@
 </section>
 {% endblock %}
 {% block scripts %}<script src="{{ base }}static/app.js" defer></script>
+<script src="{{ base }}static/view.js" defer></script>
 {% endblock %}

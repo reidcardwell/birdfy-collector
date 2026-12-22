@@ -27,6 +27,7 @@
 .viewer h1 { margin: 0; font-size: 1.25rem; }
 .viewer header p { margin: 0.1rem 0 0.5rem; color: var(--muted); }
 .viewer .full { display: block; width: 100%; height: auto; border-radius: 0.5rem; }
+.viewer #keep { width: 100%; margin-top: 0.75rem; }
 
 [hidden] { display: none !important; }
 .message { position: fixed; z-index: 2; left: 0.75rem; right: 0.75rem;
