@@ -8,6 +8,7 @@
 - README: only one collector can use an MQTT broker.
 - The history sensor has a new attribute, `hours_typical`: visits per day in each hour of the day, averaged over the last 30 whole days.
 - The single photo view has a Keep button.
+- Fix: when Birdfy refuses a session straight after a login, the collector logs in again every 6 hours until one works. Before, it stayed locked out until a restart.
 
 ## 0.1.0
 
