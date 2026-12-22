@@ -102,9 +102,24 @@ async def test_second_401_raises_after_one_login(fake, make_api):
     with pytest.raises(BirdfyAuthError):
         await client.feeders()
     assert fake.logins == 1
-    with pytest.raises(BirdfyAuthError):  # once per client instance, not per call
+    with pytest.raises(BirdfyAuthError):  # not once per call
         await client.feeders()
     assert fake.logins == 1
+
+
+async def test_a_refused_new_session_is_replaced_after_the_wait(fake, make_api, monkeypatch):
+    client = make_api(saved_token=True)
+    fake.always_401 = True
+    with pytest.raises(BirdfyAuthError):
+        await client.feeders()
+    fake.always_401 = False
+    fake.expire_session()  # the token from that login stays refused
+    with pytest.raises(BirdfyAuthError):
+        await client.feeders()
+    assert fake.logins == 1
+    monkeypatch.setattr(api_module, "RELOGIN_WAIT", 0)
+    assert len(await client.feeders()) == 1
+    assert fake.logins == 2
 
 
 async def test_later_expiry_logs_in_again_after_a_successful_call(fake, make_api):
