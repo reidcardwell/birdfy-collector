@@ -67,7 +67,7 @@ The data lives in the `birdfy-data` volume. Check the settings any time with
 
 You need [uv](https://docs.astral.sh/uv/) and a Linux machine with systemd.
 
-1. Install a release: `uv tool install git+https://github.com/reidcardwell/birdfy-collector@v0.1.0`.
+1. Install a release: `uv tool install git+https://github.com/reidcardwell/birdfy-collector@v0.2.0`.
    The program is then `~/.local/bin/birdfy-collector`.
 2. Make a folder, for example `~/birdfy/`, and a file `~/birdfy/birdfy-collector.env` (`chmod 600`):
 
