@@ -1,5 +1,5 @@
 name: Birdfy Collector
-version: 0.2.0
+version: 0.3.0
 slug: birdfy_collector
 description: Saves every visit and photo from a Birdfy feeder to storage you control.
 url: https://github.com/reidcardwell/birdfy-collector

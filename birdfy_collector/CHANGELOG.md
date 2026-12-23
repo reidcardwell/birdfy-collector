@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - The photo page has a Male/Female filter. A species whose sexes are not told apart shows all its visits, marked as such.
 - A species page, linked from the top of the photo page: visits, males, females, first and last visit by species, for today, the last 7 days, the last 30 days or all time. A species name opens its photos for that period.
