@@ -3,9 +3,11 @@
 {% block head %}<link rel="stylesheet" href="{{ base }}static/app.css">
 {% endblock %}
 {% block nav %}<a class="nav" href="{{ base }}">Photos</a>{% endblock %}
+{% macro number(n) %}<td{% if not n %} class="none"{% endif %}>{{ "–" if n is none else "{:,}".format(n) }}</td>{% endmacro %}
+{% macro seen(at) %}<td class="when"><span>{{ at[0] }}</span> <span class="time">{{ at[1] }}</span></td>{% endmacro %}
 {% block main %}
 <h1 class="title">Species</h1>
-<form class="filters" method="get" action="{{ base }}species">
+<form class="filters short" method="get" action="{{ base }}species">
   <label>Period
     <select name="period">
       {% for value, text in periods.items() %}<option value="{{ value }}"{% if value == period %} selected{% endif %}>{{ text }}</option>
@@ -15,17 +17,17 @@
   <button type="submit">Apply</button>
 </form>
 {% if rows %}
-<div class="table">
+<div class="table" tabindex="0" role="region" aria-label="Visits by species">
 <table>
-  <thead><tr><th scope="col">Species</th><th scope="col">Visits</th><th scope="col">Male</th><th scope="col">Female</th><th scope="col">First visit</th><th scope="col">Last visit</th></tr></thead>
+  <thead><tr><th scope="col">Species</th><th scope="col">Visits</th><th scope="col">Male</th><th scope="col">Female</th><th scope="col">First</th><th scope="col">Last</th></tr></thead>
   <tbody>
     {% for r in rows %}
-    <tr><th scope="row">{{ r.species }}</th><td>{{ r.total }}</td><td>{{ r.male if r.sexed else "–" }}</td><td>{{ r.female if r.sexed else "–" }}</td><td><span>{{ r.first[0] }}</span> <span>{{ r.first[1] }}</span></td><td><span>{{ r.last[0] }}</span> <span>{{ r.last[1] }}</span></td></tr>
+    <tr><th scope="row"><a href="{{ base }}?{{ r.query }}">{{ r.species }}</a></th>{{ number(r.total) }}{{ number(r.male if r.sexed else none) }}{{ number(r.female if r.sexed else none) }}{{ seen(r.first) }}{{ seen(r.last) }}</tr>
     {% endfor %}
   </tbody>
 </table>
 </div>
-<p class="muted">First and last are within the period chosen. A visit with two species counts once for each. Male and Female need not add up to Visits: a visit can have both, or no sex stated. A dash means male and female are not told apart for that species.</p>
+<p class="muted short">First and last are within the period chosen. A visit with two species counts once for each. Male and Female need not add up to Visits: a visit can have both, or no sex stated. A dash means male and female are not told apart for that species.</p>
 {% else %}
 <section class="empty"><h2>No visits</h2><p>No birds were seen in this period.</p></section>
 {% endif %}

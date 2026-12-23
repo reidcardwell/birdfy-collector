@@ -6,6 +6,8 @@
 <meta name="color-scheme" content="light dark">
 {% if page_token %}<meta name="page-token" content="{{ page_token }}">
 {% endif %}<title>{% block title %}Birdfy Collector{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="{{ base }}static/favicon.svg">
+<link rel="apple-touch-icon" href="{{ base }}static/touch-icon.png">
 <link rel="stylesheet" href="{{ base }}static/theme.css">
 {% block head %}{% endblock %}
 </head>
