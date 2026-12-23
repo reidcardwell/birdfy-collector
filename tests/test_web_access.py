@@ -226,7 +226,8 @@ async def test_password_mode_redirects_pages_to_a_relative_login(make_site):
     assert (resp.status, resp.headers["Location"]) == (303, "../login")
     form = await site.client.get("/login")
     assert form.status == 200 and 'name="password"' in await form.text()
-    assert (await site.client.get("/static/theme.css")).status == 200  # the login page needs it
+    for name in ("theme.css", "favicon.svg", "touch-icon.png"):  # the login page needs these
+        assert (await site.client.get(f"/static/{name}")).status == 200, name
     assert (await site.client.get("/static/app.css")).status == 401
 
 

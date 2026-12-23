@@ -65,13 +65,28 @@
 .ai-box ul { margin: 0.25rem 0; padding-left: 1.25rem; }
 .ai-failed { color: var(--bad); }
 .ai-settings label { display: block; min-height: 44px; }
+.short { max-width: 48rem; }
 .title { margin: 0 0 0.5rem; font-size: 1.25rem; }
 .visit header .unsexed { font-size: 0.9rem; font-style: italic; }
-.table { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; }
+.table { overflow-x: auto; max-width: 48rem; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 0.75rem; }
 .table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.table th, .table td { padding: 0.5rem 0.6rem; text-align: right; border-bottom: 1px solid var(--line); }
-.table th:first-child { text-align: left; }
-.table thead th { color: var(--muted); font-size: 0.875rem; }
-.table tbody th { font-weight: 500; }
-.table tbody tr:last-child > * { border-bottom: 0; }
-.table td span { white-space: nowrap; }
+.table th, .table td { padding: 0.6rem 0.75rem; text-align: right; white-space: nowrap; }
+.table th:first-child { text-align: left; white-space: normal; }
+.table thead th { color: var(--muted); font-size: 0.8rem; border-bottom: 2px solid var(--line); }
+.table tbody th { font-weight: 600; line-height: 1.25; }
+.table tbody th { padding-top: 0; padding-bottom: 0; }
+.table tbody th a { display: flex; align-items: center; min-height: 44px; padding: 0.4rem 0;
+  text-decoration: none; }
+.table tbody th a:hover, .table tbody th a:focus-visible { text-decoration: underline; }
+.table tbody tr:nth-child(even) { background: var(--bg); }
+.table tbody td:nth-child(2) { font-weight: 600; }
+.table .none { color: var(--muted); opacity: 0.6; }
+.table .when span { display: block; line-height: 1.25; }
+.table .time { color: var(--muted); font-size: 0.8rem; }
+@media (max-width: 34rem) {
+  .table { font-size: 0.875rem; }
+  .table th, .table td { padding: 0.5rem 0.25rem; }
+  .table th:first-child { padding-left: 0.6rem; }
+  .table td:last-child, .table th:last-child { padding-right: 0.6rem; }
+}

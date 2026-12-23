@@ -1,5 +1,6 @@
 """The species page: which visits a period covers and what each row shows."""
 
+import html
 import re
 
 import pytest
@@ -24,8 +25,7 @@ async def grid(aiohttp_client, tmp_path):
 async def rows(grid, period=""):
     page = await grid.get("/species" + (f"?period={period}" if period else ""))
     found = re.findall(r"<tr><th scope=\"row\">(.*?)</tr>", page)
-    return [re.sub(r"\s+", " ", re.sub(r"</t[hd]><td>", "|", r).replace("</td>", "")
-                   .replace("<span>", "").replace("</span>", "")) for r in found]
+    return [re.sub(r"<[^>]*>", "", re.sub(r"</t[hd]><td[^>]*>", "|", r)) for r in found]
 
 
 async def test_rows_show_totals_sexes_first_and_last(grid):
@@ -36,18 +36,18 @@ async def test_rows_show_totals_sexes_first_and_last(grid):
     add_visit(grid.svc, "d", stamp("2026-03-12 10:00", ZONE))
     store.set_not_bird(grid.svc.db, (SERIAL, "d"))
     assert await rows(grid) == [
-        "House Finch|2|2|1|2026-03-01 07:05|2026-03-12 08:00",
-        "Blue Jay|1|–|–|2026-03-12 08:00|2026-03-12 08:00",
-        "Not identified|1|–|–|2026-03-12 09:00|2026-03-12 09:00"]
+        "House Finch|2|2|1|Mar 1 07:05|Mar 12 08:00",
+        "Blue Jay|1|–|–|Mar 12 08:00|Mar 12 08:00",
+        "Not identified|1|–|–|Mar 12 09:00|Mar 12 09:00"]
 
 
 async def test_periods_are_whole_local_days_with_today_included(grid):
     for n, when in enumerate(("2026-02-10 23:59", "2026-02-11 00:00", "2026-03-05 23:59",
                               "2026-03-06 00:00", "2026-03-11 23:59", "2026-03-12 00:00")):
         add_visit(grid.svc, f"v{n}", stamp(when, ZONE))
-    for period, count, first in (("today", 1, "2026-03-12 00:00"), ("7", 3, "2026-03-06 00:00"),
-                                 ("30", 5, "2026-02-11 00:00"), ("all", 6, "2026-02-10 23:59"),
-                                 ("bad", 6, "2026-02-10 23:59")):
+    for period, count, first in (("today", 1, "Mar 12 00:00"), ("7", 3, "Mar 6 00:00"),
+                                 ("30", 5, "Feb 11 00:00"), ("all", 6, "Feb 10 23:59"),
+                                 ("bad", 6, "Feb 10 23:59")):
         (row,) = await rows(grid, period)
         assert row.split("|")[1] == str(count) and row.split("|")[4] == first, period
     assert '<option value="7" selected>' in await grid.get("/species?period=7")
@@ -58,6 +58,24 @@ async def test_a_sex_seen_only_outside_the_period_shows_zero_not_a_dash(grid):
     add_visit(grid.svc, "new", stamp("2026-03-12 08:00", ZONE), labels=("House Finch",))
     (row,) = await rows(grid, "today")
     assert row.startswith("House Finch|1|0|0|")
+
+
+async def test_a_date_from_another_year_carries_the_year(grid):
+    add_visit(grid.svc, "old", stamp("2025-12-31 23:30", ZONE))
+    (row,) = await rows(grid)
+    assert row.split("|")[4] == "Dec 31, 2025 23:30"
+
+
+async def test_a_species_name_opens_its_photos_for_the_same_period(grid):
+    now = stamp("2026-03-12 08:00", ZONE)
+    add_visit(grid.svc, "old", stamp("2026-01-01 08:00", ZONE), labels=("Jay & <Wren>",))
+    add_visit(grid.svc, "new", now, labels=("Jay & <Wren>",))
+    add_visit(grid.svc, "none", now + 60, labels=("Bird",), ai_status="auto_success")
+    for period, counts in (("7", [1, 1]), ("all", [2, 1])):
+        page = await grid.get(f"/species?period={period}")
+        links = re.findall(r'<th scope="row"><a href="\./([^"]*)">', page)
+        assert [len(await grid.visits(html.unescape(q))) for q in links] == counts, period
+    assert "from=" not in "".join(links)  # all time sets no date
 
 
 async def test_every_feeder_and_expired_photos_count(grid):
