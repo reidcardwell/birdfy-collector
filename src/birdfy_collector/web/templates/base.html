@@ -12,6 +12,7 @@
 <body>
 <header class="top">
   <a class="brand" href="{{ base }}">Birdfy Collector</a>
+  {% block nav %}{% endblock %}
   {% if logout %}<form method="post" action="{{ base }}logout"><button type="submit">Log out</button></form>{% endif %}
 </header>
 <main>

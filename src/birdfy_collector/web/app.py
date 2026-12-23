@@ -8,7 +8,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from ..settings import PAGE_ACCESS
 from . import access as access_mod
-from . import actions, grid, panels, photos
+from . import actions, grid, panels, photos, species
 from . import ai as ai_routes
 from .page import render
 
@@ -82,6 +82,7 @@ def create_app(service) -> web.Application:
     app.on_response_prepare.append(add_headers)
     app.router.add_static("/static/", HERE / "static", name="static")
     app.router.add_get("/", index)
+    app.router.add_get("/species", species.page)
     for name, handler in (("view", photos.view), ("photo", photos.photo), ("thumb", photos.thumb)):
         app.router.add_get(f"/{name}/{{id:[0-9]+}}", handler)
     actions.add_routes(app)

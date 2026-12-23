@@ -7,6 +7,7 @@ over MQTT, and optionally ask an AI service to suggest the species in a photo.
 - Collects visits and photos on a schedule and keeps them after Birdfy's cloud forgets them.
 - Photos you mark **Keep** are never deleted. Unmarked photos expire after a number of days you choose.
 - A photo page with filters, species corrections and a full-size view.
+- A species page: visits, males, females, first and last visit by species, over a period you pick.
 - Home Assistant sensors, a Keep button, an example dashboard and an alert for "the collector stopped".
 
 ## Read this first

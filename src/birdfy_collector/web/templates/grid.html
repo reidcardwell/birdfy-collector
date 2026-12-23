@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block head %}<link rel="stylesheet" href="{{ base }}static/app.css">
 {% endblock %}
+{% block nav %}<a class="nav" href="{{ base }}species">Species table</a>{% endblock %}
 {% block main %}
 <div id="message" class="message" role="status" aria-live="polite" hidden></div>
 {% include "panels.html" %}
@@ -27,6 +28,12 @@
       {% endfor %}
     </select>
   </label>
+  <label>Male/Female
+    <select name="sex">
+      {% for value, text in sex_options.items() %}<option value="{{ value }}"{% if value == flt.sex %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
   <label>From <input type="date" name="from" value="{{ flt.start.isoformat() if flt.start else '' }}"></label>
   <label>To <input type="date" name="to" value="{{ flt.end.isoformat() if flt.end else '' }}"></label>
   <label>Show
@@ -45,7 +52,8 @@
   {% if filtered %}<a class="button" href="{{ base }}">Clear filters</a>{% endif %}
 </form>
 
-<div class="selectbar">
+{% if sex_notice %}<p class="banner" id="sex-notice">{{ sex_notice }}</p>
+{% endif %}<div class="selectbar">
   <button type="button" id="select-toggle" aria-pressed="false">Select photos</button>
   <span id="selection" hidden>
     <span id="selected-count" aria-live="polite">0 selected</span>
@@ -74,6 +82,7 @@
     <h2>{{ v.when }}</h2>
     <p>{{ v.species }} · {{ v.feeder }}</p>
     <p class="original"{% if not v.corrected %} hidden{% endif %}>Birdfy said: <span>{{ v.original }}</span></p>
+    {% if v.unsexed %}<p class="unsexed">Male/female not told apart: {{ v.unsexed }}</p>{% endif %}
   </header>
   <ul class="thumbs">
     {% for p in v.photos %}

@@ -65,3 +65,13 @@
 .ai-box ul { margin: 0.25rem 0; padding-left: 1.25rem; }
 .ai-failed { color: var(--bad); }
 .ai-settings label { display: block; min-height: 44px; }
+.title { margin: 0 0 0.5rem; font-size: 1.25rem; }
+.visit header .unsexed { font-size: 0.9rem; font-style: italic; }
+.table { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; }
+.table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: 0.5rem 0.6rem; text-align: right; border-bottom: 1px solid var(--line); }
+.table th:first-child { text-align: left; }
+.table thead th { color: var(--muted); font-size: 0.875rem; }
+.table tbody th { font-weight: 500; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table td span { white-space: nowrap; }
