@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The bird icon sits next to the title at the top of every page.
+
 ## 0.3.0
 
 - The photo page has a Male/Female filter. A species whose sexes are not told apart shows all its visits, marked as such.
