@@ -20,6 +20,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 0.75rem; }
   padding: 0.25rem 0.75rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 600; text-decoration: none; color: var(--text); min-height: 44px;
   display: inline-flex; align-items: center; }
+.nav { margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
 label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; color: var(--muted); }
 input, select, button, .button { font: inherit; min-height: 44px; padding: 0.5rem 0.75rem;
   border: 1px solid var(--line); border-radius: 0.5rem; background: var(--panel); color: var(--text); }

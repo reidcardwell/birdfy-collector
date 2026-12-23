@@ -143,6 +143,46 @@ async def test_species_filter_follows_a_correction_not_birdfys_answer(grid):
     assert 'value="House Finch"' not in species_select(await grid.get())
 
 
+async def test_sex_filter_matches_the_sex_of_the_species_asked_for(grid):
+    add_visit(grid.svc, "m", T0, labels=("House Finch (male)", "Northern Cardinal (female)"))
+    add_visit(grid.svc, "f", T0 + 60, labels=("House Finch (female)",))
+    add_visit(grid.svc, "u", T0 + 120, labels=("House Finch",))  # no sex stated, yet told apart
+    add_visit(grid.svc, "n", T0 + 180, labels=("Bird",), ai_status="auto_success")
+    m, f = local(T0), local(T0 + 60)
+    assert grid.times(await grid.visits("?sex=male")) == [m]
+    assert grid.times(await grid.visits("?sex=female")) == [f, m]
+    assert grid.times(await grid.visits("?species=House+Finch&sex=female")) == [f]
+    assert len(await grid.visits("?sex=other")) == 4  # a bad value is ignored
+    page = await grid.get("/?sex=male")
+    assert '<option value="male" selected>' in page and "Clear filters" in page
+    assert "told apart" not in page
+    store.set_species(grid.svc.db, (SERIAL, "f"), [("House Finch", "male")])
+    assert grid.times(await grid.visits("?species=House+Finch&sex=male")) == [f, m]
+
+
+async def test_a_species_without_sexes_passes_the_sex_filter_and_says_so(grid):
+    add_visit(grid.svc, "c", T0, labels=("Carolina Wren",))
+    add_visit(grid.svc, "both", T0 + 60, labels=("Carolina Wren", "House Finch (male)"))
+    add_visit(grid.svc, "n", T0 + 120, labels=("Bird",), ai_status="auto_success")
+    note = "Male/female not told apart: Carolina Wren"
+    page = await grid.get("/?sex=male")
+    assert page.count("<article") == 2 and page.count(note) == 1  # the male finch needs no note
+    assert (await grid.get("/?sex=female")).count(note) == 2
+    page = await grid.get("/?species=Carolina+Wren&sex=male")
+    assert page.count("<article") == 2 and "not told apart for Carolina Wren, so all" in page
+    page = await grid.get("/?species=_none&sex=male")
+    assert page.count("<article") == 1 and "does not apply" in page
+    assert "told apart" not in await grid.get("/?species=Carolina+Wren")
+
+
+async def test_the_sex_filter_stays_in_the_page_links(grid):
+    for n in range(61):
+        add_visit(grid.svc, f"p{n:03d}", T0 + n * 60, shots=1)
+    page = await grid.get("/?sex=male")
+    link = html.unescape(re.search(r'href="(\./\?[^"]*)">Older', page).group(1))
+    assert parse_qs(urlsplit(link).query) == {"sex": ["male"], "page": ["2"]}
+
+
 async def test_kept_filter_shows_only_the_matching_photos(grid):
     a, b = add_visit(grid.svc, "v1", T0)
     add_visit(grid.svc, "v2", T0 + 60)
@@ -408,6 +448,6 @@ async def test_every_link_on_the_page_loads_under_a_path_prefix(proxied):
     # The crawl met every kind of link the page has: the stylesheet, scripts, photos, thumbnails
     # and the view with its neighbors.
     assert {("link", "static"), ("script", "static"), ("img", "thumb"), ("img", "photo"),
-            ("a", "view")} <= kinds
+            ("a", "view"), ("a", "species")} <= kinds
     assert all(path.startswith("/") and not path.startswith("/birds") for path in seen)
     assert len(done) >= 12

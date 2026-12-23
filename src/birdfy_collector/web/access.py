@@ -62,7 +62,7 @@ class Access:
             if value is None or not same(value, self.s.proxy_header_value):
                 raise web.HTTPForbidden(text="Forbidden")
         elif not self.public(request) and not self.session_ok(request):
-            if request.method in SAFE and (request.path == "/" or request.path.startswith("/view/")):
+            if request.method in SAFE and (request.path in ("/", "/species") or request.path.startswith("/view/")):
                 depth = request.path.count("/") - 1
                 raise web.HTTPSeeOther("../" * depth + LOGIN.lstrip("/"))
             raise web.HTTPUnauthorized(text="Log in first")
