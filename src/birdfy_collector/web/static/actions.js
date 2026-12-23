@@ -126,6 +126,8 @@
     var orig = visit.querySelector(".original");
     orig.hidden = !d.corrected;
     if (d.original !== null) orig.querySelector("span").textContent = d.original;
+    var note = visit.querySelector(".unsexed");  // written for the old answer
+    if (note) note.hidden = true;
     say(d.message);
   }
 

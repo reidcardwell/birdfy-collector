@@ -137,7 +137,7 @@ async def site(request, make_site):
 
 def paths(site):
     first = site.ids[0]
-    return ["/", f"/view/{first}", f"/photo/{first}", f"/thumb/{first}", "/static/app.css"]
+    return ["/", f"/view/{first}", f"/photo/{first}", f"/thumb/{first}", "/static/app.css", "/species"]
 
 
 # --- starting ---
@@ -194,7 +194,7 @@ async def test_a_request_that_fails_the_check_is_refused_everywhere(site):
     refused = {"ingress": 403, "proxy-header": 403, "password": 401}
     for path in paths(site):
         resp = await site.client.get(path, allow_redirects=False)
-        want = 303 if site.mode == "password" and path in ("/", paths(site)[1]) else refused[site.mode]
+        want = 303 if site.mode == "password" and path in ("/", "/species", paths(site)[1]) else refused[site.mode]
         assert resp.status == want, path
         assert b"<img" not in await resp.read()
 
@@ -220,11 +220,14 @@ async def test_password_mode_redirects_pages_to_a_relative_login(make_site):
     site = await make_site("password")
     resp = await site.client.get("/", allow_redirects=False)
     assert (resp.status, resp.headers["Location"]) == (303, "login")
+    resp = await site.client.get("/species", allow_redirects=False)
+    assert (resp.status, resp.headers["Location"]) == (303, "login")
     resp = await site.client.get(f"/view/{site.ids[0]}", allow_redirects=False)
     assert (resp.status, resp.headers["Location"]) == (303, "../login")
     form = await site.client.get("/login")
     assert form.status == 200 and 'name="password"' in await form.text()
-    assert (await site.client.get("/static/theme.css")).status == 200  # the login page needs it
+    for name in ("theme.css", "favicon.svg", "touch-icon.png"):  # the login page needs these
+        assert (await site.client.get(f"/static/{name}")).status == 200, name
     assert (await site.client.get("/static/app.css")).status == 401
 
 

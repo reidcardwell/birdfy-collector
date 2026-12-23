@@ -8,11 +8,13 @@ from urllib.parse import urlencode
 
 from .. import keep, redact, status
 from ..ai import service as ai
+from ..history import EFFECTIVE, sexed_species
 
 PAGE_SIZE = 60
 NOT_IDENTIFIED = "_none"
 NOT_A_BIRD = "_notbird"
 SORTS = {"new": "Newest first", "expiring": "Expiring first"}
+SEXES = {"": "Male and female", "male": "Male", "female": "Female"}
 KEPT = {"": "Kept and unmarked", "kept": "Kept", "unmarked": "Unmarked"}
 _ID = re.compile(r"[A-Za-z0-9]{1,32}")
 
@@ -37,6 +39,7 @@ def parse_filters(query, feeder_ids, tz) -> dict:
     return {
         "feeder": feeder if _ID.fullmatch(feeder) and feeder in feeder_ids else "",
         "species": species,
+        "sex": query["sex"] if query.get("sex") in SEXES else "",
         "start": local_date(query.get("from"), tz),
         "end": local_date(query.get("to"), tz),
         "kept": query["kept"] if query.get("kept") in KEPT else "",
@@ -48,6 +51,7 @@ def parse_filters(query, feeder_ids, tz) -> dict:
 def query_string(flt, **over) -> str:
     flt = {**flt, **over}
     pairs = [("feeder", flt["feeder"]), ("species", flt["species"]),
+             ("sex", flt["sex"]),
              ("from", flt["start"] and flt["start"].isoformat()),
              ("to", flt["end"] and flt["end"].isoformat()), ("kept", flt["kept"]),
              ("sort", flt["sort"] if flt["sort"] != "new" else ""),
@@ -84,24 +88,45 @@ def _effective(rows, verdict):
     return []
 
 
-def _matches(species, pairs, counted) -> bool:
-    if not species:
-        return True
+def _matches(flt, pairs, counted, sexed) -> bool:
+    """Whether a visit passes the species and sex filters. The sex is that of the species asked
+    for. A species whose sexes are not told apart passes for either; so does any visit with no
+    species to have a sex, when those are asked for."""
+    species, sex = flt["species"], flt["sex"]
     if species == NOT_A_BIRD:
         return not counted
     if species == NOT_IDENTIFIED:
         return counted and not pairs
-    return any(sp == species for sp, _ in pairs)
+    if not species and not sex:
+        return True
+    return any(species in ("", sp) and (sex in ("", s) or sp not in sexed) for sp, s in pairs)
+
+
+def _unsexed(flt, pairs, sexed) -> str:
+    """The species that let a visit through the sex filter only because their sexes are not
+    told apart; empty when a bird of the sex asked for is there."""
+    asked = [(sp, s) for sp, s in pairs if flt["species"] in ("", sp)]
+    if not flt["sex"] or any(s == flt["sex"] for _, s in asked):
+        return ""
+    return ", ".join(sp for sp, _ in asked if sp not in sexed)
+
+
+def sex_notice(flt, sexed) -> str:
+    """Why the sex filter leaves everything in for the species chosen, if it does."""
+    species = flt["species"]
+    if not flt["sex"] or not species or species in sexed:
+        return ""
+    if species in (NOT_A_BIRD, NOT_IDENTIFIED):
+        return "Male/Female does not apply to these visits, so all of them are shown."
+    return f"Male and female are not told apart for {species}, so all its visits are shown."
 
 
 def species_options(db) -> list:
     return [r[0] for r in db.execute(
-        "SELECT DISTINCT vs.species FROM visit_species vs JOIN visit v USING (serial, alarm_id) "
-        "WHERE (vs.source = 'user' OR NOT EXISTS (SELECT 1 FROM visit_species u WHERE "
-        "u.serial = vs.serial AND u.alarm_id = vs.alarm_id AND u.source = 'user')) "
-        "AND COALESCE(v.verdict, '') <> 'not_bird' AND EXISTS (SELECT 1 FROM photo p WHERE "
+        "SELECT DISTINCT s.species FROM visit_species s JOIN visit v USING (serial, alarm_id) "
+        f"WHERE {EFFECTIVE} AND COALESCE(v.verdict, '') <> 'not_bird' AND EXISTS (SELECT 1 FROM photo p WHERE "
         "p.serial = v.serial AND p.alarm_id = v.alarm_id AND p.status = 'saved' "
-        "AND p.deleted_at IS NULL) ORDER BY vs.species")]
+        "AND p.deleted_at IS NULL) ORDER BY s.species")]
 
 
 ANSWER_CHUNK = 400
@@ -126,7 +151,7 @@ def _counted(first) -> bool:
     return first["verdict"] == "species" or (first["verdict"] is None and bool(first["is_bird"]))
 
 
-def find_visits(db, flt, tz, keep_days, now) -> tuple:
+def find_visits(db, flt, tz, keep_days, now, sexed) -> tuple:
     """The visits with a photo that passes the filters, in the order asked for: how many
     there are, how many pages, and the visits of the requested page (clamping flt["page"])."""
     where, args = ["p.status = 'saved'", "p.deleted_at IS NULL"], []
@@ -151,10 +176,10 @@ def find_visits(db, flt, tz, keep_days, now) -> tuple:
     grouped: dict = {}
     for r in rows:
         grouped.setdefault((r["serial"], r["alarm_id"]), []).append(r)
-    if flt["species"]:  # only a species filter needs every visit's answers
+    if flt["species"] or flt["sex"]:  # only these filters need every visit's answers
         everyone = _answers(db, grouped)
         grouped = {k: g for k, g in grouped.items() if _matches(
-            flt["species"], _effective(everyone.get(k, []), g[0]["verdict"]), _counted(g[0]))}
+            flt, _effective(everyone.get(k, []), g[0]["verdict"]), _counted(g[0]), sexed)}
 
     def expires(group):
         found = [e for r in group if (e := keep.expires_at(r["ts_utc"], r, keep_days)) is not None]
@@ -181,6 +206,7 @@ def find_visits(db, flt, tz, keep_days, now) -> tuple:
             "original": species_label(first, bool(r["is_bird"])), "ts": r["ts_utc"],
             "feeder": r["name"] or r["public_id"], "pairs": pairs, "counted": counted,
             "expires": expires(group), "species": species_label(pairs, counted),
+            "unsexed": _unsexed(flt, pairs, sexed),
             "photos": [{"id": p["id"], "kept": bool(p["kept"]),
                         "label": photo_label(p, keep_days, now)} for p in group],
             "when": datetime.fromtimestamp(r["ts_utc"], tz).strftime("%Y-%m-%d %H:%M")})
@@ -215,16 +241,18 @@ def build(service, query) -> dict:
         "SELECT public_id, name FROM feeder ORDER BY name, public_id")]
     flt = parse_filters(query, {f["public_id"] for f in feeders}, tz)
     now = int(service.clock())
-    total, pages, shown = find_visits(db, flt, tz, s.keep_unmarked_days, now)
+    sexed = sexed_species(db) if flt["sex"] else set()
+    total, pages, shown = find_visits(db, flt, tz, s.keep_unmarked_days, now, sexed)
     ai_on = ai.help_on(service)
     for v in shown:
         v["ai"] = ai_card(db, v) if ai_on else None
     st = status.get_status(db, s.collection_interval)
     last = (datetime.fromtimestamp(st.last_success, tz).strftime("%Y-%m-%d %H:%M")
             if st.last_success else None)
-    filtered = bool(flt["feeder"] or flt["species"] or flt["start"] or flt["end"] or flt["kept"])
+    filtered = any(flt[k] for k in ("feeder", "species", "sex", "start", "end", "kept"))
     return {
         "flt": flt, "feeders": feeders, "species_options": species_options(db), "kept_options": KEPT,
+        "sex_options": SEXES, "sex_notice": sex_notice(flt, sexed),
         "sort_options": SORTS, "not_identified": NOT_IDENTIFIED, "not_a_bird": NOT_A_BIRD,
         "visits": shown, "ai_on": ai_on,
         "total": total, "pages": pages, "filtered": filtered,

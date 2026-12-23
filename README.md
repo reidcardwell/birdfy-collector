@@ -7,6 +7,7 @@ over MQTT, and optionally ask an AI service to suggest the species in a photo.
 - Collects visits and photos on a schedule and keeps them after Birdfy's cloud forgets them.
 - Photos you mark **Keep** are never deleted. Unmarked photos expire after a number of days you choose.
 - A photo page with filters, species corrections and a full-size view.
+- A species page: visits, males, females, first and last visit by species, over a period you pick.
 - Home Assistant sensors, a Keep button, an example dashboard and an alert for "the collector stopped".
 
 ## Read this first
@@ -67,7 +68,7 @@ The data lives in the `birdfy-data` volume. Check the settings any time with
 
 You need [uv](https://docs.astral.sh/uv/) and a Linux machine with systemd.
 
-1. Install a release: `uv tool install git+https://github.com/reidcardwell/birdfy-collector@v0.2.0`.
+1. Install a release: `uv tool install git+https://github.com/reidcardwell/birdfy-collector@v0.3.0`.
    The program is then `~/.local/bin/birdfy-collector`.
 2. Make a folder, for example `~/birdfy/`, and a file `~/birdfy/birdfy-collector.env` (`chmod 600`):
 

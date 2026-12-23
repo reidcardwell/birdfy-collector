@@ -6,12 +6,15 @@
 <meta name="color-scheme" content="light dark">
 {% if page_token %}<meta name="page-token" content="{{ page_token }}">
 {% endif %}<title>{% block title %}Birdfy Collector{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="{{ base }}static/favicon.svg">
+<link rel="apple-touch-icon" href="{{ base }}static/touch-icon.png">
 <link rel="stylesheet" href="{{ base }}static/theme.css">
 {% block head %}{% endblock %}
 </head>
 <body>
 <header class="top">
   <a class="brand" href="{{ base }}">Birdfy Collector</a>
+  {% block nav %}{% endblock %}
   {% if logout %}<form method="post" action="{{ base }}logout"><button type="submit">Log out</button></form>{% endif %}
 </header>
 <main>
