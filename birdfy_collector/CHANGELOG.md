@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The bird icon sits next to the title at the top of every page.
+- Fix: when Birdfy refuses a session straight after a login, the collector logs in again at the next hourly collection, and only then every 6 hours. Before, each weekly session expiry meant 6 hours without collections.
 
 ## 0.3.0
 

@@ -39,7 +39,10 @@ DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=60)
 MAX_PHOTO_BYTES = 25 * 1024 * 1024
 EVENT_PAGE_SIZE = 1000
 LINK_BATCH = 20
-RELOGIN_WAIT = 6 * 3600  # seconds between logins while Birdfy keeps refusing new sessions
+# Seconds between logins while Birdfy keeps refusing new sessions: before the second login,
+# then before each later one. A login made as the old session expires is refused, and one
+# an hour later has worked, so the second comes with the next hourly collection.
+RELOGIN_WAITS = (50 * 60, 6 * 3600)
 
 _REGION = re.compile(r"[a-z]{2}(?:-[a-z]+)+-\d{1,2}")
 _BIRDFY_HOST = re.compile(r"(?:[a-z0-9-]+\.)+(?:nvts|netvue)\.co")
@@ -304,6 +307,7 @@ class BirdfyApi:
         self._store = session_store
         self._endpoints = endpoints
         self._relogged_at: float | None = None  # monotonic; None once a call has succeeded
+        self._relogins = 0  # logins after a 401 since a call last succeeded
         self._fallback = False
         self._aws_keys: dict[str, tuple[dict[str, str], float]] = {}
         redact.register(password_hash)
@@ -425,7 +429,7 @@ class BirdfyApi:
 
     async def _call(self, method, kind, path, params=None, json_body=None) -> bytes:
         """A signed request. Logs in if there is no token; after a 401, logs in again.
-        Until a call succeeds that happens at most once per RELOGIN_WAIT, as every login
+        Until a call succeeds the logins are spaced by RELOGIN_WAITS, as every login
         sends an email; in between a 401 raises BirdfyAuthError."""
         while True:
             if self._store.token is None:
@@ -435,14 +439,17 @@ class BirdfyApi:
             )
             if status == 401:
                 now = time.monotonic()
-                if self._relogged_at is not None and now - self._relogged_at < RELOGIN_WAIT:
-                    raise BirdfyAuthError("Birdfy rejected the session")
+                if self._relogged_at is not None:
+                    wait = RELOGIN_WAITS[min(self._relogins, len(RELOGIN_WAITS)) - 1]
+                    if now - self._relogged_at < wait:
+                        raise BirdfyAuthError("Birdfy rejected the session")
                 self._relogged_at = now
+                self._relogins += 1
                 self._store.clear_token()
                 continue
             if status >= 400:
                 raise BirdfyError(f"HTTP {status} from Birdfy API")
-            self._relogged_at = None  # the session works: the next expiry may log in again
+            self._relogged_at, self._relogins = None, 0  # works: the next expiry may log in
             return body
 
     @staticmethod

@@ -1,7 +1,9 @@
 import io
 import json
 import logging
+import time
 import traceback
+import types
 
 import aiohttp
 import pytest
@@ -117,9 +119,36 @@ async def test_a_refused_new_session_is_replaced_after_the_wait(fake, make_api, 
     with pytest.raises(BirdfyAuthError):
         await client.feeders()
     assert fake.logins == 1
-    monkeypatch.setattr(api_module, "RELOGIN_WAIT", 0)
+    monkeypatch.setattr(api_module, "RELOGIN_WAITS", (0, 6 * 3600))
     assert len(await client.feeders()) == 1
     assert fake.logins == 2
+
+
+async def test_logins_that_stay_refused_are_spaced_by_the_short_then_the_long_wait(
+    fake, make_api, monkeypatch
+):
+    clock = [1000.0]
+    monkeypatch.setattr(api_module, "time", types.SimpleNamespace(
+        monotonic=lambda: clock[0], time=time.time))
+    client = make_api(saved_token=True)
+    fake.always_401 = True
+    short, long = api_module.RELOGIN_WAITS
+    # (seconds since the last login, logins expected afterwards)
+    for step, logins in ((0, 1), (short - 1, 1), (1, 2), (short, 2), (long - short - 1, 2),
+                         (1, 3), (long - 1, 3), (1, 4)):
+        clock[0] += step
+        with pytest.raises(BirdfyAuthError):
+            await client.feeders()
+        assert fake.logins == logins
+    fake.always_401 = False  # a call that works starts the short wait again
+    clock[0] += long
+    assert len(await client.feeders()) == 1
+    fake.always_401 = True
+    for step, logins in ((0, 5), (short, 6)):
+        clock[0] += step
+        with pytest.raises(BirdfyAuthError):
+            await client.feeders()
+        assert fake.logins == logins
 
 
 async def test_later_expiry_logs_in_again_after_a_successful_call(fake, make_api):
